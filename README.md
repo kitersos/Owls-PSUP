@@ -1,41 +1,70 @@
 # Owl’s PSUP
 
-Android ARM64 휴대용 기기에서 PS1, PS2, PS3, PSP 게임을 관리하고 PS4·PS5에 리모트 플레이로 접속하는 비공식 앱입니다. 이 저장소는 APK와 변경 내역을 배포합니다.
+Android ARM64 기기에서 PS1·PS2·PS3·PSP·PS Vita 게임을 실행하고 PS3·PS4·PS5에 리모트 플레이로 연결하는 비공식 앱입니다. 이 저장소는 APK와 변경 내역을 배포합니다.
 
-**[최신 APK 받기](https://github.com/kitersos/Owls-PSUP/releases/latest)** · [전체 버전](https://github.com/kitersos/Owls-PSUP/releases) · [문제 신고](https://github.com/kitersos/Owls-PSUP/issues)
+**[최신 APK 받기](https://github.com/kitersos/Owls-PSUP/releases/latest)** · [0.13 변경 내역](https://github.com/kitersos/Owls-PSUP/releases/tag/v0.13) · [문제 신고](https://github.com/kitersos/Owls-PSUP/issues)
 
 ## 설치 및 시작
 
-1. 릴리스에서 이름이 **Owls-PSUP-**로 시작하는 APK를 받습니다. GitHub에서 자동 생성하는 Source code ZIP에는 앱이 들어 있지 않습니다.
-2. 기존 설치가 있다면 삭제하지 않고 같은 서명의 APK로 업데이트합니다. 앱을 삭제하면 앱 내부에 저장된 데이터가 지워질 수 있습니다.
-3. 가로 화면에서 좌우로 기종을 선택합니다. Y로 게임 폴더를 지정하고 위아래로 게임을 고른 뒤 A로 실행합니다. 게임과 같은 이름의 PNG 또는 JPG 파일을 옆에 두면 목록에 표시됩니다.
-4. START로 설정을 엽니다. **업데이트 확인 → 지금 확인**에서 GitHub 정식 릴리스를 확인합니다. 하루 한 번 자동 확인은 사용자가 선택할 수 있습니다. 새 버전은 브라우저로 내려받고 Android에서 설치를 확인합니다.
+1. 릴리스의 **Owls-PSUP-0.13.apk**를 받습니다. GitHub가 자동 생성하는 Source code ZIP에는 앱이 없습니다.
+2. 기존 앱을 삭제하지 말고 업데이트로 설치하세요. 같은 패키지와 서명을 유지합니다.
+3. 좌우로 기종을 선택하고 Y로 게임 폴더 또는 설치·관리를 엽니다. 목록에서 게임을 골라 A로 실행합니다.
+4. START로 기종별 설정을 열고, 게임 중 뒤로가기로 실행 메뉴를 엽니다.
+5. 앱을 열 때 새 정식 버전이 있으면 팝업을 표시합니다. 설정 → 업데이트 확인에서 수동 확인도 가능합니다.
+
+PS2 BIOS·PS3 펌웨어·비타 펌웨어/폰트/기본 앱·기종별 인트로를 포함합니다. 최초 실행 때 필요한 시스템을 준비합니다. 게임, 사용자 세이브, 계정, 등록 키는 포함하지 않습니다.
+
+## 0.13 주요 변경
+
+- PS3 리모트의 등록·내부망 영상·물리 패드 조작을 실제 본체에서 확인했습니다.
+- L2·R2는 트리거, L3·R3는 스틱 클릭으로 연결합니다. 트리거·방향키와 스틱 입력을 함께 사용할 때 입력이 풀리는 경로를 보완했습니다.
+- PS3 리모트의 렌더러 자원 누적으로 종료되는 문제와 AAC 오디오 처리를 보완했습니다.
+- PS 버튼은 PS3·PS4·PS5 리모트 화면에 표시합니다. PS3 리모트 뒤로가기 메뉴에서 수신 해상도와 화면 보정을 확인합니다.
+- PS4·PS5 본체 그림을 추가하고 리모트 세 기종을 구분선 오른쪽에 모았습니다.
+- PS1 GPU 확대 시 화면 방향, PS2 원본 비율·전체 화면 설정을 보완했습니다.
+- PS3 타이틀·그림 표시, 밤울 게임·세이브 가져오기, 기종별 해상도 배율 설정을 개선했습니다.
 
 ## 지원 범위
 
-| 기종 | 0.11에서 확인할 점 |
+| 기종 | 엔진 및 범위 |
 | --- | --- |
-| PS1 | PCSX-ReARMed HLE. 필터, 셰이더, GPU 확대 및 배속 설정 |
-| PS2 | ARMSX2 Vulkan 1×. 엔진 교체 후 실게임 호환성 검증 중 |
-| PS3 | ARMSX3. 최초 펌웨어 설치와 셰이더 컴파일에 시간이 걸릴 수 있음 |
-| PSP | PPSSPP 기반. ISO 및 CSO 등 지원 |
-| PS Vita | 실험 단계. 현재 그래픽 초기화 문제로 플레이 미지원 |
-| PS4 / PS5 | 내부망 리모트 플레이. 외부망은 수동 주소 방식으로 실증 전 |
+| PS1 | PCSX-ReARMed HLE, 필터·셰이더·배율·배속 |
+| PS2 | ARMSX2 기반, 게임별 호환성과 성능은 기기에 따라 다름 |
+| PS3 | ARMSX3 기반, 처음 실행 시 펌웨어 설치·컴파일 필요 |
+| PSP | PPSSPP 기반, 물리 패드와 아날로그 스틱 |
+| PS Vita | 밤울 Vita3K 기반, PSV 탭에서 설치·관리 및 밤울 데이터 가져오기 |
+| PS3 리모트 | 시험 기능, 실기 등록·내부망 게임 영상·물리 패드 확인 |
+| PS4 / PS5 리모트 | 내부망과 수동 외부 주소 연결, PSN 자동 연결. PS5는 사용자 실기 확인, PS4 PSN 외부망은 추가 검증 중 |
 
-Retroid Pocket 4 Pro의 Android 13 ARM64 환경을 기준으로 개발했습니다. 다른 기기에서는 실행 여부와 성능이 달라질 수 있습니다. PS2 BIOS와 PS3 펌웨어, 기종별 인트로 자료가 포함되어 있습니다. 시스템 파일은 해당 기종 최초 실행 시 준비됩니다. 게임 파일, 사용자 계정, 세이브 데이터는 포함하지 않습니다.
+Retroid Pocket 4 Pro를 기준으로 개발합니다. 다른 기기·게임은 실행 여부와 성능이 다를 수 있습니다. 지원하는 코어의 강제 저장·불러오기와 기종별 렌더링 배율은 해당 실행 메뉴에서 설정합니다. 화면 비율과 내부 렌더링 배율은 별개입니다.
 
-## 리모트 플레이
+## PS3 리모트
 
-집에서 본체와 기기를 같은 네트워크에 연결한 뒤 **새 콘솔 등록**을 선택합니다. 계정 ID와 본체에서 표시한 페어링 번호를 입력합니다. 이메일이나 PSN 비밀번호를 입력하지 마세요. 기종별로 본체 한 대의 연결 정보가 앱 내부에 저장됩니다. 등록된 콘솔 메뉴에서 해제할 수 있습니다.
+1. PS3에서 설정 → 리모트 플레이 설정 → 기기 등록 → PS Vita를 선택합니다.
+2. PSUP의 PS3 리모트 → 새 기기 등록을 엽니다. 본체 번호는 기기에 직접 입력하고 Register를 누릅니다.
+3. 등록 후 PS3의 네트워크 → 리모트 플레이에서 접속 대기합니다.
+4. PSUP → 등록된 기기에 연결 → Connect via Private Network를 선택합니다. 같은 공유기에 연결되어 있어야 합니다.
+5. 리모트 화면의 PS 버튼으로 콘솔 홈 메뉴를 사용합니다. 뒤로가기의 연결 종료는 스트림을 종료합니다.
 
-- **내부망 접속하기**로 저장된 본체에 연결합니다.
-- **외부망 접속하기**는 미리 구성한 VPN 또는 직접 연결 가능한 IPv4 주소와 DDNS를 사용합니다. PSN 자동 접속 및 자동 포트 설정은 지원하지 않습니다.
-- 영상 위를 탭하거나 뒤로가기를 눌러 계속하기, PS 버튼, 연결 종료를 선택합니다.
+PS3의 외부망 연결은 PSUP에서 검증하지 않았습니다. 게임별 리모트 지원 여부에 따라 동작합니다. 현재 시험 게임은 480×272를 수신했으며 XMB에서는 864×480도 확인했습니다. 클라이언트가 높은 해상도를 요청해도 본체가 더 낮은 원본을 보낼 수 있습니다. 화면 보정은 원본 해상도를 높이는 기능이 아닙니다. 게임별 소리·장시간 연결과 새 PS 바로가기는 추가 실기 확인이 필요합니다.
 
-문제를 신고할 때 기기 모델과 Android 버전, 증상이 발생하는 단계를 적어 주세요. 계정 ID, IP 주소, 등록 번호, 연결 키와 게임 파일은 게시하지 마세요.
+PS3 등록 정보는 앱 내부의 지속 저장소에 보관합니다. 개발 시험판의 임시 저장소는 첫 실행 때 이전합니다.
+
+## PS4·PS5 리모트
+
+집에서 같은 공유기에 연결한 뒤 새 콘솔 등록을 진행합니다. 수동 등록의 계정 ID는 이메일이 아닌 Chiaki용 Account ID입니다. [계정 ID 확인](https://psn.flipscreen.games/)을 이용할 수 있습니다. 본체에서 표시한 페어링 번호는 앱에 직접 입력합니다.
+
+- 내부망은 저장된 본체로 연결합니다.
+- 외부망은 PSN 자동 연결 또는 VPN·직접 연결 가능한 IPv4/DDNS 주소를 사용합니다.
+- PS5 PSN 자동 연결은 사용자 실기에서 확인했습니다. PS4 PSN 외부망 연결은 추가 검증 중입니다.
+- PS 버튼은 스트리밍 중에도 화면에 표시합니다. 화면 탭 또는 뒤로가기로 리모트 메뉴를 엽니다.
+
+## 문제 제보
+
+기기 모델, Android 버전, 기종, 게임 이름, 증상과 발생 단계를 적어 주세요. 계정 정보, 등록 번호, 연결 키와 게임 파일은 게시하지 마세요.
 
 ## 외부 프로젝트
 
-[PCSX-ReARMed](https://github.com/libretro/pcsx_rearmed) · [ARMSX2 3.0.3](https://github.com/ARMSX2/ARMSX2/tree/3.0.3) · [ARMSX3 1.9.1](https://github.com/ARMSX2/ARMSX3/tree/1.9.1) · [PPSSPP](https://github.com/hrydgard/ppsspp) · [Vita3K](https://github.com/Vita3K/Vita3K) · [Chiaki 2.2.0](https://f-droid.org/packages/com.metallic.chiaki/) · [SDL](https://github.com/libsdl-org/SDL)
+[PCSX-ReARMed](https://github.com/libretro/pcsx_rearmed) · [ARMSX2](https://github.com/ARMSX2/ARMSX2) · [ARMSX3](https://github.com/ARMSX2/ARMSX3) · [PPSSPP](https://github.com/hrydgard/ppsspp) · [Vita3K](https://github.com/Vita3K/Vita3K) · [Chiaki](https://f-droid.org/packages/com.metallic.chiaki/) · [chiaki-ng](https://github.com/streetpea/chiaki-ng) · [SDL](https://github.com/libsdl-org/SDL)
 
 각 프로젝트와 자산의 권리는 해당 권리자에게 있습니다. Sony Interactive Entertainment의 공식 제품이 아닙니다.
