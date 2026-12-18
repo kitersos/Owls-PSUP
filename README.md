@@ -2,17 +2,25 @@
 
 Android ARM64 기기에서 PS1·PS2·PS3·PSP·PS Vita 게임을 실행하고 PS3·PS4·PS5에 리모트 플레이로 연결하는 비공식 앱입니다. 이 저장소는 APK와 변경 내역을 배포합니다.
 
-**[최신 APK 받기](https://github.com/kitersos/Owls-PSUP/releases/latest)** · [0.13.2 변경 내역](https://github.com/kitersos/Owls-PSUP/releases/tag/v0.13.2) · [문제 신고](https://github.com/kitersos/Owls-PSUP/issues)
+**[최신 APK 받기](https://github.com/kitersos/Owls-PSUP/releases/latest)** · [0.13.3 변경 내역](https://github.com/kitersos/Owls-PSUP/releases/tag/v0.13.3) · [문제 신고](https://github.com/kitersos/Owls-PSUP/issues)
 
 ## 설치 및 시작
 
-1. 릴리스의 **Owls-PSUP-0.13.2.apk**를 받습니다. GitHub가 자동 생성하는 Source code ZIP에는 앱이 없습니다.
+1. 릴리스의 **Owls-PSUP-0.13.3.apk**를 받습니다. GitHub가 자동 생성하는 Source code ZIP에는 앱이 없습니다.
 2. 기존 앱을 삭제하지 말고 업데이트로 설치하세요. 같은 패키지와 서명을 유지합니다.
 3. 좌우로 기종을 선택하고 Y로 게임 폴더 또는 설치·관리를 엽니다. 목록에서 게임을 골라 A로 실행합니다.
 4. START로 기종별 설정을 열고, 게임 중 뒤로가기로 실행 메뉴를 엽니다.
 5. 앱을 열 때 새 정식 버전이 있으면 팝업을 표시합니다. 설정 → 업데이트 확인에서 수동 확인도 가능합니다.
 
 PS2 BIOS·PS3 펌웨어·비타 펌웨어/폰트/기본 앱·기종별 인트로를 포함합니다. 최초 실행 때 필요한 시스템을 준비합니다. 게임, 사용자 세이브, 계정, 등록 키는 포함하지 않습니다.
+
+## 0.13.3 PS2 폴더형 메모리카드
+
+PS2 탭 → Y(폴더 및 설정) → 메모리카드에서 기존 카드, 기존 ECC 포함 8MB 카드의 복사 전환, 새 폴더형 카드를 선택합니다. 기본값은 기존 카드이며 다음 게임 실행부터 1번 슬롯에 적용합니다. 2번 슬롯은 기존 설정을 유지합니다.
+
+원본·백업을 보관하며 이미 준비한 폴더 카드를 덮어쓰지 않습니다. 원본 카드와 폴더형 카드는 전환 이후 서로 다른 저장본이며 새 저장이 자동 동기화되지는 않습니다. [지원 규격과 사용 안내](https://github.com/kitersos/Owls-PSUP/releases/tag/v0.13.3)를 확인해 주세요.
+
+자동 검사·빌드·서명을 검증했습니다. 실제 Android 코어 변환과 게임별 일반 저장·불러오기는 추가 실기 확인이 필요합니다. 게임 목록 폴더 탐색과는 별개의 기능입니다.
 
 ## 0.13.2 텍스처 가져오기 수정
 
