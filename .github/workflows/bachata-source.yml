@@ -1,0 +1,44 @@
+name: Bachata source build (PSUP experiment)
+
+on:
+  push:
+    branches: [work/bachata-source]
+    paths:
+      - '.github/workflows/bachata-source.yml'
+      - 'checks/bachata/**'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: bachata-source-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  arm64-core:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 75
+    container: debian:trixie
+    env:
+      DEBIAN_FRONTEND: noninteractive
+      CMAKE_BUILD_PARALLEL_LEVEL: '2'
+    steps:
+      - name: Bootstrap source checkout
+        run: |
+          apt-get update -qq
+          apt-get install -y --no-install-recommends git ca-certificates
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+          sparse-checkout: checks/bachata
+      - name: Compile Bachata ARM64 core from public source
+        run: bash checks/bachata/build-source.sh
+      - name: Retain build diagnostics and source provenance
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: psup-bachata-source-arm64
+          path: bachata-output/
+          if-no-files-found: error
+          retention-days: 7
