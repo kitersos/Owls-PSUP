@@ -27,7 +27,7 @@ git -C "$project_dir" fetch --depth 1 origin "$core_revision"
 git -C "$project_dir" checkout --detach FETCH_HEAD
 test "$(git -C "$project_dir" rev-parse HEAD)" = "$core_revision"
 cd "$project_dir"
-git submodule update --init --depth 1 --jobs 4
+git submodule update --init --recursive --depth 1 --jobs 4
 git submodule status > "$output_dir/submodules.txt"
 cp runtime/locks/components.lock.json "$output_dir/components.lock.json"
 printf '{"engine":"bachata-s4-public-source","source":"%s","commit":"%s","officialApkVersionEquivalent":false}\n' \
