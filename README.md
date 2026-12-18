@@ -2,17 +2,26 @@
 
 Android ARM64 기기에서 PS1·PS2·PS3·PSP·PS Vita 게임을 실행하고 PS3·PS4·PS5에 리모트 플레이로 연결하는 비공식 앱입니다. 이 저장소는 APK와 변경 내역을 배포합니다.
 
-**[최신 APK 받기](https://github.com/kitersos/Owls-PSUP/releases/latest)** · [0.13 변경 내역](https://github.com/kitersos/Owls-PSUP/releases/tag/v0.13) · [문제 신고](https://github.com/kitersos/Owls-PSUP/issues)
+**[최신 APK 받기](https://github.com/kitersos/Owls-PSUP/releases/latest)** · [0.13.1 변경 내역](https://github.com/kitersos/Owls-PSUP/releases/tag/v0.13.1) · [문제 신고](https://github.com/kitersos/Owls-PSUP/issues)
 
 ## 설치 및 시작
 
-1. 릴리스의 **Owls-PSUP-0.13.apk**를 받습니다. GitHub가 자동 생성하는 Source code ZIP에는 앱이 없습니다.
+1. 릴리스의 **Owls-PSUP-0.13.1.apk**를 받습니다. GitHub가 자동 생성하는 Source code ZIP에는 앱이 없습니다.
 2. 기존 앱을 삭제하지 말고 업데이트로 설치하세요. 같은 패키지와 서명을 유지합니다.
 3. 좌우로 기종을 선택하고 Y로 게임 폴더 또는 설치·관리를 엽니다. 목록에서 게임을 골라 A로 실행합니다.
 4. START로 기종별 설정을 열고, 게임 중 뒤로가기로 실행 메뉴를 엽니다.
 5. 앱을 열 때 새 정식 버전이 있으면 팝업을 표시합니다. 설정 → 업데이트 확인에서 수동 확인도 가능합니다.
 
 PS2 BIOS·PS3 펌웨어·비타 펌웨어/폰트/기본 앱·기종별 인트로를 포함합니다. 최초 실행 때 필요한 시스템을 준비합니다. 게임, 사용자 세이브, 계정, 등록 키는 포함하지 않습니다.
+
+## 0.13.1 제보 수정
+
+- 비타 `.psvita` 메타데이터의 타이틀 ID로 설치된 게임을 찾는 경로를 추가했습니다.
+- PSUP의 PSV 게임 폴더와 외부 프론트엔드 실행을 지원합니다. 게임은 PSUP에서 먼저 설치하거나 밤울 게임·세이브 가져오기로 옮겨 주세요.
+- [사용 안내와 ES-DE 설정 예시](https://github.com/kitersos/Owls-PSUP/releases/tag/v0.13.1)를 첨부했습니다.
+- 파일 파싱·설치 경로·실행 인수 검사와 APK 서명을 검증했습니다. 외부 프론트엔드 실기 확인은 추가로 필요합니다.
+
+제보 수정은 검증을 마치면 배포하고, 성능 변경은 실기에서 효과를 확인한 뒤 배포합니다. 이번 수정판의 엔진은 0.13과 동일합니다.
 
 ## 0.13 주요 변경
 
