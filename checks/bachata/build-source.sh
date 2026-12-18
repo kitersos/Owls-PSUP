@@ -41,8 +41,8 @@ for name in ('build-fexcore-smoke-aarch64.sh', 'build-shadps4-arm64.sh'):
     path = Path('runtime/scripts') / name
     text = path.read_text()
     text = text.replace('--target fexcore-smoke fexcore-guest-harness --parallel\n',
-                        '--target fexcore-smoke fexcore-guest-harness --parallel 2\n')
-    text = text.replace('--target shadps4\n', '--target shadps4 --parallel 2\n')
+                        '--target fexcore-smoke fexcore-guest-harness --parallel 3\n')
+    text = text.replace('--target shadps4\n', '--target shadps4 --parallel 3\n')
     path.write_text(text)
 PY
 git diff > "$output_dir/build-only.patch"
