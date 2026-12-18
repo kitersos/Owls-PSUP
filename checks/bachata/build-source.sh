@@ -7,6 +7,7 @@ readonly core_revision=be6bc2e9c60799e071dd2fafa6216e8d80ec619c
 readonly core_url=https://github.com/zenithblue-oss/shadps4-arm64.git
 readonly project_dir="$PWD/bachata-core"
 readonly output_dir="$PWD/bachata-output"
+readonly signal_patch="$PWD/checks/bachata/guest-signal-context.patch"
 mkdir -p "$output_dir"
 exec > >(tee "$output_dir/build.log") 2>&1
 
@@ -45,6 +46,10 @@ for name in ('build-fexcore-smoke-aarch64.sh', 'build-shadps4-arm64.sh'):
     path.write_text(text)
 PY
 git diff > "$output_dir/build-only.patch"
+git apply --check "$signal_patch"
+git apply "$signal_patch"
+cp "$signal_patch" "$output_dir/guest-signal-context.patch"
+node --test runtime/tests/fex-galak-z-semaphore-signal-source.test.mjs
 
 bash runtime/scripts/build-shadps4-arm64.sh
 cp runtime/build/shadps4-arm64-stage/bin/shadps4-arm64 "$output_dir/"

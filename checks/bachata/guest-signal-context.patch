@@ -1,0 +1,108 @@
+diff --git a/src/core/fex/fex_guest_engine.cpp b/src/core/fex/fex_guest_engine.cpp
+index 2271f97..eacecda 100644
+--- a/src/core/fex/fex_guest_engine.cpp
++++ b/src/core/fex/fex_guest_engine.cpp
+@@ -550,11 +550,10 @@ public:
+       }
+     }
+ 
+-    // Save interrupted frame (may hold host values mid-HLE).
+-    std::array<uint64_t, 16> saved_gprs {};
+-    std::copy(std::begin(state.gregs), std::begin(state.gregs) + 16, saved_gprs.begin());
+-    const uint64_t saved_rip = state.rip;
+-    const uint64_t saved_rsp = state.gregs[REG_RSP];
++    // The handler is entered from a guest HLE boundary. Preserve the entire
++    // guest CPU state; the nested call can change vector registers and flags.
++    const auto interrupted = state;
++    const uint64_t saved_rsp = interrupted.gregs[REG_RSP];
+     if (!looks_guest(work_rsp)) {
+       std::fprintf(stderr,
+                    "BACHATA_FEX_SIGNAL flush abort: no guest stack frame_rsp=%#lx\n",
+@@ -566,45 +565,36 @@ public:
+       return;
+     }
+ 
+-    // Zero guest GPRs for soft handler: frame may contain host SRA garbage that
+-    // looks like pointers (null+0xf8 SEGV). Keep FS/GS as-is for TLS.
+-    for (size_t i = 0; i < 16; ++i) {
+-      state.gregs[i] = 0;
+-    }
+-    state.gregs[REG_RSP] = work_rsp;
+-
+-    // PS4Util soft-handler pattern (Galak-Z):
+-    //   lea rax, [counter]; inc [rax]
+-    //   cmp edi, 30; jne fallback
+-    //   mov rdx, [rsi+0xf8]   // uctx->uc_mcontext.mc_rsp  (offset 0xf8)
+-    //   mov rdi, rsi          // uctx
+-    //   mov rcx, [handler_slot]; mov rsi, rdx; jmp rcx
+-    // So second arg to real Unity handler is mc_rsp — MUST be valid guest SP.
+-    uint64_t ctx_addr = 0;
+-    constexpr uint64_t kUcontextBytes =
+-        (sizeof(Libraries::Kernel::Ucontext) + 0x3full) & ~uint64_t{0x3f};
+-    if (work_rsp > kUcontextBytes + 0x100) {
+-      ctx_addr = (work_rsp - kUcontextBytes) & ~uint64_t{0xf};
+-      auto* uctx = reinterpret_cast<Libraries::Kernel::Ucontext*>(
+-          static_cast<uintptr_t>(ctx_addr));
+-      std::memset(uctx, 0, sizeof(*uctx));
+-      auto& mc = uctx->uc_mcontext;
+-      // Stack for the real handler (read at uctx+0xf8).
+-      mc.mc_rsp = work_rsp;
+-      mc.mc_rbp = work_rsp;
+-      if (looks_guest(saved_rip)) {
+-        mc.mc_rip = saved_rip;
+-      } else {
+-        // Dummy guest RIP in eboot range so stack-walkers see a code address.
+-        mc.mc_rip = 0x8000000a0ULL;
+-      }
+-      mc.mc_fsbase = state.fs_cached;
+-      mc.mc_gsbase = state.gs_cached;
+-      mc.mc_fs = static_cast<u16>(state.fs_cached & 0xffff);
+-      mc.mc_gs = static_cast<u16>(state.gs_cached & 0xffff);
+-      // Handler stack below the uctx blob.
+-      state.gregs[REG_RSP] = ctx_addr;
+-    }
++    // Leave the interrupted function's SysV red zone available to the guest.
++    constexpr uint64_t RedZoneBytes = 128;
++    const uint64_t ctx_addr =
++        (work_rsp - RedZoneBytes - sizeof(Libraries::Kernel::Ucontext)) & ~uint64_t{0xf};
++    auto* const uctx = reinterpret_cast<Libraries::Kernel::Ucontext*>(ctx_addr);
++    *uctx = {};
++    auto& mc = uctx->uc_mcontext;
++    const auto& regs = interrupted.gregs;
++    mc.mc_rdi = regs[REG_RDI];
++    mc.mc_rsi = regs[REG_RSI];
++    mc.mc_rdx = regs[REG_RDX];
++    mc.mc_rcx = regs[REG_RCX];
++    mc.mc_r8 = regs[REG_R8];
++    mc.mc_r9 = regs[REG_R9];
++    mc.mc_rax = regs[REG_RAX];
++    mc.mc_rbx = regs[REG_RBX];
++    mc.mc_rbp = regs[REG_RBP];
++    mc.mc_r10 = regs[REG_R10];
++    mc.mc_r11 = regs[REG_R11];
++    mc.mc_r12 = regs[REG_R12];
++    mc.mc_r13 = regs[REG_R13];
++    mc.mc_r14 = regs[REG_R14];
++    mc.mc_r15 = regs[REG_R15];
++    mc.mc_rip = interrupted.rip;
++    mc.mc_rflags = ctx->ReconstructCompactedEFLAGS(thread, false, nullptr, 0);
++    mc.mc_rsp = work_rsp;
++    mc.mc_len = sizeof(mc);
++    mc.mc_fsbase = interrupted.fs_cached;
++    mc.mc_gsbase = interrupted.gs_cached;
++    state.gregs[REG_RSP] = ctx_addr;
+     state.gregs[REG_RDI] = static_cast<uint64_t>(static_cast<uint32_t>(sig));
+     state.gregs[REG_RSI] = ctx_addr;
+ 
+@@ -683,10 +673,7 @@ public:
+                  static_cast<unsigned long>(state.rip),
+                  static_cast<unsigned long>(state.gregs[REG_RSP]));
+ 
+-    // Restore interrupted frame for resume (HLE or JIT trampoline).
+-    std::copy(saved_gprs.begin(), saved_gprs.end(), std::begin(state.gregs));
+-    state.rip = saved_rip;
+-    state.gregs[REG_RSP] = saved_rsp;
++    state = interrupted;
+     PendingOrbisSignal.Flushing = false;
+   }
+ 

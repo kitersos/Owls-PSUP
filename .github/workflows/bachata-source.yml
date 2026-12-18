@@ -31,14 +31,27 @@ jobs:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
           persist-credentials: false
-          sparse-checkout: checks/bachata
+          sparse-checkout: |
+            checks/bachata
+            checks/bachata-runtime
       - name: Compile Bachata ARM64 core from public source
         run: bash checks/bachata/build-source.sh
+      - name: Package the matching Android runtime
+        run: |
+          ln -s bachata-output core-input
+          bash checks/bachata-runtime/build-runtime.sh
       - name: Retain build diagnostics and source provenance
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: psup-bachata-source-arm64
           path: bachata-output/
+          if-no-files-found: error
+          retention-days: 7
+      - name: Retain the runtime for device testing
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: psup-bachata-managed-runtime
+          path: runtime-output/
           if-no-files-found: error
           retention-days: 7
