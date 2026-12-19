@@ -165,3 +165,97 @@ index e819b8f..072b572 100644
  }
  
  } // namespace Libraries::Kernel
+--- a/src/input/controller.h
++++ b/src/input/controller.h
+@@ -93,6 +93,7 @@
+     void DisconnectController();
+ 
+     void ReadState(State* state, bool* isConnected, int* connectedCount);
++    bool ReadRemoteState(State* state);
+     int ReadStates(State* states, int states_num, bool* isConnected, int* connectedCount);
+ 
+     void Button(Libraries::Pad::OrbisPadButtonDataOffset button, bool isPressed);
+@@ -137,6 +138,7 @@
+     void PushState();
+ 
+     bool m_connected = false;
++    bool m_remote_active = false;
+     int m_connected_count = 0;
+     u8 m_touch_count = 0;
+     u8 m_secondary_touch_count = 0;
+--- a/src/input/controller.cpp
++++ b/src/input/controller.cpp
+@@ -97,6 +97,13 @@
+     *state = m_state;
+ }
+ 
++bool GameController::ReadRemoteState(State* state) {
++    std::lock_guard lock(m_states_queue_mutex);
++    if (!m_remote_active) return false;
++    *state = m_state;
++    return true;
++}
++
+ int GameController::ReadStates(State* states, int states_num, bool* isConnected,
+                                int* connectedCount) {
+     *isConnected = m_connected;
+@@ -131,6 +138,7 @@
+                                       float touch_x, float touch_y) {
+     std::lock_guard lock(m_states_queue_mutex);
+     m_connected = true;
++    m_remote_active = true;
+     m_connected_count = 1;
+     m_state.buttonsState = buttons;
+     for (int i = 0; i < std::to_underlying(Axis::AxisMax); ++i) {
+--- a/src/imgui/renderer/imgui_impl_sdl3.cpp
++++ b/src/imgui/renderer/imgui_impl_sdl3.cpp
+@@ -739,6 +739,49 @@
+ 
+     auto& controllers = *Common::Singleton<Input::GameControllers>::Instance();
+     SDL_Gamepad* SDLGamepad = controllers[0]->m_sdl_gamepad;
++    Input::State remote{};
++    if (!SDLGamepad && controllers[0]->ReadRemoteState(&remote)) {
++        if ((io.ConfigFlags & ImGuiConfigFlags_NavEnableGamepad) == 0) return;
++        io.BackendFlags |= ImGuiBackendFlags_HasGamepad;
++        using Button = Libraries::Pad::OrbisPadButtonDataOffset;
++        const auto button = [&](ImGuiKey key, Button mask) {
++            io.AddKeyEvent(key, (static_cast<u32>(remote.buttonsState) & static_cast<u32>(mask)) != 0);
++        };
++        button(ImGuiKey_GamepadStart, Button::Options);
++        button(ImGuiKey_GamepadBack, Button::TouchPad);
++        button(ImGuiKey_GamepadFaceRight, Button::Circle);
++        button(ImGuiKey_GamepadFaceUp, Button::Triangle);
++        button(ImGuiKey_GamepadFaceDown, Button::Cross);
++        button(ImGuiKey_GamepadDpadLeft, Button::Left);
++        button(ImGuiKey_GamepadDpadRight, Button::Right);
++        button(ImGuiKey_GamepadDpadUp, Button::Up);
++        button(ImGuiKey_GamepadDpadDown, Button::Down);
++        button(ImGuiKey_GamepadL1, Button::L1);
++        button(ImGuiKey_GamepadR1, Button::R1);
++        button(ImGuiKey_GamepadL3, Button::L3);
++        button(ImGuiKey_GamepadR3, Button::R3);
++        const auto trigger = [&](ImGuiKey key, int axis) {
++            const float value = Saturate(remote.axes[axis] / 255.0f);
++            io.AddKeyAnalogEvent(key, value > 0.1f, value);
++        };
++        trigger(ImGuiKey_GamepadL2, 4);
++        trigger(ImGuiKey_GamepadR2, 5);
++        const auto stick = [&](ImGuiKey key, int axis, bool positive) {
++            float value = positive ? (remote.axes[axis] - 128) / 127.0f
++                                   : (128 - remote.axes[axis]) / 128.0f;
++            value = Saturate((value - 0.24f) / 0.76f);
++            io.AddKeyAnalogEvent(key, value > 0.1f, value);
++        };
++        stick(ImGuiKey_GamepadLStickLeft, 0, false);
++        stick(ImGuiKey_GamepadLStickRight, 0, true);
++        stick(ImGuiKey_GamepadLStickUp, 1, false);
++        stick(ImGuiKey_GamepadLStickDown, 1, true);
++        stick(ImGuiKey_GamepadRStickLeft, 2, false);
++        stick(ImGuiKey_GamepadRStickRight, 2, true);
++        stick(ImGuiKey_GamepadRStickUp, 3, false);
++        stick(ImGuiKey_GamepadRStickDown, 3, true);
++        return;
++    }
+     // Update list of gamepads to use
+     if (bd->want_update_gamepads_list && bd->gamepad_mode != ImGui_ImplSDL3_GamepadMode_Manual) {
+         if (SDLGamepad) {
