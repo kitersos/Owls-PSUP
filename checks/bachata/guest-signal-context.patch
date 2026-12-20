@@ -8263,8 +8263,24 @@ index 95c4e93..0b428e4 100644
  }
  
  s64 PS4_SYSV_ABI readv(s32 fd, const OrbisKernelIovec* iov, s32 iovcnt) {
+diff --git a/src/core/linker.cpp b/src/core/linker.cpp
+index e887b31..ba7413f 100644
+--- a/src/core/linker.cpp
++++ b/src/core/linker.cpp
+@@ -477,6 +477,11 @@ void Linker::Execute(const std::vector<std::string>& args) {
+         Relocate(m.get());
+     }
+ 
++#ifdef SHADPS4_ENABLE_FEX_GUEST_CPU
++    // All guest import addresses are now populated, before first execution.
++    for (const auto& m : m_modules) m->BindMainSemaphores();
++#endif
++
+     // Configure the direct and flexible memory regions.
+     u64 fmem_size = ORBIS_KERNEL_FLEXIBLE_MEMORY_SIZE;
+     bool use_extended_mem1 = true, use_extended_mem2 = true;
 diff --git a/src/core/module.cpp b/src/core/module.cpp
-index fb4e596..f2013cd 100644
+index fb4e596..2399927 100644
 --- a/src/core/module.cpp
 +++ b/src/core/module.cpp
 @@ -1,6 +1,11 @@
@@ -8279,14 +8295,14 @@ index fb4e596..f2013cd 100644
  #include "common/alignment.h"
  #include "common/arch.h"
  #include "common/assert.h"
-@@ -97,6 +102,96 @@ Module::Module(Core::MemoryManager* memory_, const std::filesystem::path& file_,
+@@ -97,6 +102,117 @@ Module::Module(Core::MemoryManager* memory_, const std::filesystem::path& file_,
  
  Module::~Module() = default;
  
 +#ifdef SHADPS4_ENABLE_FEX_GUEST_CPU
 +// The guest PRX may retain direct jumps to a previous image's semaphore thunks.
 +// Reconstruct only declared, bound libkernel imports before the first guest call.
-+static unsigned BindGuestSemaphores(Module& mod, const elf_program_header& text) {
++static unsigned BindGuestSemaphores(Module& mod, const elf_program_header& text, bool main_image = false) {
 +    const auto& d = mod.dynamic_info;
 +    const u64 count = d.jmp_relocation_table_size / sizeof(elf_relocation);
 +    if (text.p_type != PT_LOAD || !(text.p_flags & PF_EXEC) || text.p_vaddr != 0 ||
@@ -8314,8 +8330,8 @@ index fb4e596..f2013cd 100644
 +    };
 +    u64 start = 0;
 +    bool found = false;
-+    const u64 last = std::min<u64>(65536, text.p_filesz - 16 * count);
-+    for (u64 i = 0; i <= last; ++i) {
++    const u64 last = std::min<u64>(main_image ? 128ULL * 1024 * 1024 : 65536, text.p_filesz - 16 * count);
++    for (u64 i = 0; i <= last; i += main_image ? 16 : 1) {
 +        if (indirect(i, first) && indirect(i+16, first+8) && indirect(i+32, first+16)) {
 +            start = i;
 +            found = true;
@@ -8329,16 +8345,21 @@ index fb4e596..f2013cd 100644
 +    struct Entry { u64 pc; s32 delta; };
 +    std::array<Entry,6> planned{};
 +    unsigned seen = 0;
++    bool inline_sem_init = false;
 +    for (u64 i = 0; i < count; ++i) {
 +        const auto& r = d.jmp_relocation_table[i];
 +        if (r.GetType() != R_X86_64_JUMP_SLOT || r.rel_offset != first + 8*i) return 0;
 +        const auto pc = start + 16*i;
 +        if (indirect(pc, r.rel_offset)) continue;
++        // A main executable can have unrelated inlined imports. Leave them alone.
++        if (main_image && code[pc] != 0xe9) continue;
 +        if (code[pc] != 0xe9 || code[pc+5] != 0x90 ||
 +            !std::all_of(code+pc+6,code+pc+16,[](u8 c){return c==0xcc;})) return 0;
 +        s32 old_delta;
 +        std::memcpy(&old_delta, code+pc+1, 4);
-+        if (static_cast<s64>(pc+5) + old_delta >= 0) return 0;
++        const s64 dest = static_cast<s64>(pc+5) + old_delta;
++        if (!main_image && dest >= 0) return 0;
++        if (main_image && (dest < 0 || static_cast<u64>(dest) >= text.p_filesz)) return 0;
 +        if (r.GetSymbol() >= d.symbol_table_total_size / sizeof(elf_symbol)) return 0;
 +        const auto& sym = d.symbol_table[r.GetSymbol()];
 +        if (sym.GetType() != STT_FUN || sym.st_name >= d.str_table_size) return 0;
@@ -8353,6 +8374,14 @@ index fb4e596..f2013cd 100644
 +        const auto id = std::find(ids.begin(),ids.end(),key.substr(0,12));
 +        if (id == ids.end()) return 0;
 +        const unsigned index = static_cast<unsigned>(id-ids.begin());
++        if (main_image && index == 0) {
++            // A legacy guest-side initializer stores a semaphore marker inline,
++            // while the POSIX wait import expects a core-managed handle.
++            constexpr std::array<u8,6> marker{0xc7,0x07,0x6d,0x73,0xff,0xff};
++            const auto limit = std::min<u64>(text.p_filesz, static_cast<u64>(dest) + 256);
++            const auto stop = code + limit;
++            inline_sem_init = std::search(code+dest,stop,marker.begin(),marker.end()) != stop;
++        }
 +        const auto bit = d.relocation_table_size / sizeof(elf_relocation) + i;
 +        if (bit / 8 >= mod.rela_bits.size() || (seen & (1u<<index)) || !mod.TestRelaBit(static_cast<u32>(bit))) return 0;
 +        u64 target{};
@@ -8363,7 +8392,7 @@ index fb4e596..f2013cd 100644
 +        planned[index]={pc,static_cast<s32>(delta)};
 +        seen |= 1u<<index;
 +    }
-+    if (seen != 63) return 0;
++    if (seen != 63 || (main_image && !inline_sem_init)) return 0;
 +    for (const auto& entry : planned) {
 +        code[entry.pc]=0xff;
 +        code[entry.pc+1]=0x25;
@@ -8371,12 +8400,20 @@ index fb4e596..f2013cd 100644
 +    }
 +    return 6;
 +}
++
++void Module::BindMainSemaphores() {
++    if (name != "eboot.bin" || std::getenv("PSUP_DISABLE_SEM_BIND")) return;
++    const auto headers = elf.GetProgramHeader();
++    if (headers.empty()) return;
++    const auto bound = BindGuestSemaphores(*this, headers.front(), true);
++    if (bound) std::fprintf(stderr, "PSUP_SEM21 main=%u\n", bound);
++}
 +#endif
 +
  s32 Module::Start(u64 args, const void* argp, void* param) {
      LOG_INFO(Core_Linker, "Module started : {}", name);
      const VAddr addr = dynamic_info.init_virtual_addr + GetBaseAddress();
-@@ -104,7 +199,17 @@ s32 Module::Start(u64 args, const void* argp, void* param) {
+@@ -104,7 +220,17 @@ s32 Module::Start(u64 args, const void* argp, void* param) {
      const std::array<u64, 3> arguments{args, reinterpret_cast<u64>(argp),
                                         reinterpret_cast<u64>(param)};
      auto* linker = Common::Singleton<Linker>::Instance();
@@ -8394,3 +8431,18 @@ index fb4e596..f2013cd 100644
      if (const auto* failure = std::get_if<GuestExecutionFailure>(&result)) {
          LOG_ERROR(Core_Linker, "FEX module start {} failed at stage {}: {}", name,
                    static_cast<int>(failure->Stage), failure->Error);
+diff --git a/src/core/module.h b/src/core/module.h
+index 8dde0f4..44bed4d 100644
+--- a/src/core/module.h
++++ b/src/core/module.h
+@@ -207,6 +207,10 @@ public:
+         rela_bits[index >> 3] |= (1 << (index & 7));
+     }
+ 
++#ifdef SHADPS4_ENABLE_FEX_GUEST_CPU
++    void BindMainSemaphores();
++#endif
++
+     bool TestRelaBit(u32 index) const {
+         return (rela_bits[index >> 3] >> (index & 7)) & 1;
+     }
