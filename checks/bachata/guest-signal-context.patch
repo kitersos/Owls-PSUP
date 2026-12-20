@@ -7789,48 +7789,6 @@ index 0000000..6660483
 +    return p.first ? prev - (0x314f + v - p.first) * 28 : initial[n / 588];
 +}
 +} // namespace Libraries::Ime::Hangul
-diff --git a/src/core/guest_cpu/fex_hle_bridge.cpp b/src/core/guest_cpu/fex_hle_bridge.cpp
-index 9362cb7..e753747 100644
---- a/src/core/guest_cpu/fex_hle_bridge.cpp
-+++ b/src/core/guest_cpu/fex_hle_bridge.cpp
-@@ -92,6 +92,19 @@ Fex::EngineResult<bool> HleGuestBridge::Invoke(HleCallFrame& frame) {
-     frame.revoke_host_range = RevokeHostRange;
-     frame.host_range_context = this;
-     const ActiveHleCallScope active_frame{frame};
-+    // The SysV argument order for memcpy is RDI, RSI, RDX. Empty copies
-+    // require no guest memory access, even for end-of-buffer addresses.
-+    constexpr auto copy_nid = "Q3VBxCXhUHs#";
-+    if (frame.gpr[2] == 0 && adapter->Name().starts_with(copy_nid)) {
-+        frame.gpr[0] = frame.gpr[7];
-+        static std::atomic_uint32_t empty{};
-+        if (empty.load(std::memory_order_relaxed) < 8 &&
-+            empty.fetch_add(1, std::memory_order_relaxed) < 8) {
-+            std::fprintf(stderr, "PSUP_EMPTY_COPY dstLow=%d srcLow=%d\n",
-+                         frame.gpr[7] < 4096, frame.gpr[6] < 4096);
-+        }
-+        return true;
-+    }
-     const auto result = adapter->Invoke(frame);
-     if (const auto* failure = std::get_if<HleCallFailure>(&result)) {
-         if (trace) {
-@@ -101,6 +114,17 @@ Fex::EngineResult<bool> HleGuestBridge::Invoke(HleCallFrame& frame) {
-                          static_cast<int>(adapter->Name().size()), adapter->Name().data(),
-                          failure->error);
-         }
-+        if (failure->error == EFAULT && failure->name.starts_with(copy_nid)) {
-+            static std::atomic_uint32_t rejects{};
-+            if (rejects.fetch_add(1, std::memory_order_relaxed) < 32) {
-+                const auto classify = [](u64 value) {
-+                    return value == 0 ? "null" : value < 4096 ? "low" : "other";
-+                };
-+                std::fprintf(stderr, "PSUP_COPY_REJECT dst=%s src=%s bytes=%llu\n",
-+                             classify(frame.gpr[7]), classify(frame.gpr[6]),
-+                             static_cast<unsigned long long>(frame.gpr[2]));
-+            }
-+        }
-         Report(*failure);
-         return Fex::EngineFailure{Fex::EngineStage::Bridge, failure->error};
-     }
 diff --git a/src/core/libraries/kernel/threads/pthread_spec.cpp b/src/core/libraries/kernel/threads/pthread_spec.cpp
 index 5859d69..a29d915 100644
 --- a/src/core/libraries/kernel/threads/pthread_spec.cpp
@@ -8189,45 +8147,145 @@ index afcd3d8..a2a0bc0 100644
                  }
                  std::scoped_lock relock{free_mutex};
                  free_queue.push(frame);
-diff --git a/src/core/guest_cpu/hle_call_adapter.h b/src/core/guest_cpu/hle_call_adapter.h
---- a/src/core/guest_cpu/hle_call_adapter.h
-+++ b/src/core/guest_cpu/hle_call_adapter.h
-@@ -9,6 +9,9 @@
- #include <cstddef>
- #include <cstdint>
- #include <cstring>
-+#include <cstdlib>
-+#include <cstdio>
-+#include <atomic>
- #include <limits>
- #include <memory>
- #include <mutex>
-@@ -297,7 +300,27 @@
- 
- class UnsupportedHleCallAdapter final : public HleCallAdapter {
- public:
--    HleCallResult Invoke(HleCallFrame&) const override {
-+    // Local A/B probe only. Never suppress other failures or replace real implementations.
-+    static constexpr bool Probe(std::string_view name, HleCallFrame& frame, bool enabled) {
-+        if (!enabled || name != "crb5j7mkk1c#libkernel#1#libkernel#Function") {
-+            return false;
+diff --git a/src/core/guest_cpu/fex_hle_bridge.cpp b/src/core/guest_cpu/fex_hle_bridge.cpp
+index 9362cb7..87505cb 100644
+--- a/src/core/guest_cpu/fex_hle_bridge.cpp
++++ b/src/core/guest_cpu/fex_hle_bridge.cpp
+@@ -92,6 +92,43 @@ Fex::EngineResult<bool> HleGuestBridge::Invoke(HleCallFrame& frame) {
+     frame.revoke_host_range = RevokeHostRange;
+     frame.host_range_context = this;
+     const ActiveHleCallScope active_frame{frame};
++    // The SysV argument order for memcpy is RDI, RSI, RDX. Empty copies
++    // require no guest memory access, even for end-of-buffer addresses.
++    constexpr auto copy_nid = "Q3VBxCXhUHs#";
++    if (frame.gpr[2] == 0 && adapter->Name().starts_with(copy_nid)) {
++        frame.gpr[0] = frame.gpr[7];
++        static std::atomic_uint32_t empty{};
++        if (empty.load(std::memory_order_relaxed) < 8 &&
++            empty.fetch_add(1, std::memory_order_relaxed) < 8) {
++            std::fprintf(stderr, "PSUP_EMPTY_COPY dstLow=%d srcLow=%d\n",
++                         frame.gpr[7] < 4096, frame.gpr[6] < 4096);
 +        }
-+        frame.gpr[0] = 0;
 +        return true;
 +    }
-+
-+    HleCallResult Invoke(HleCallFrame& frame) const override {
-+        static const bool enabled = [] {
-+            const auto* value = std::getenv("PSUP_TEST_SIGNAL_RETURN");
-+            return value && std::string_view(value) == "1";
-+        }();
-+        if (Probe(Name(), frame, enabled)) {
-+            static std::atomic_uint32_t hits{};
-+            if (hits.fetch_add(1, std::memory_order_relaxed) < 16) {
-+                std::fprintf(stderr, "PSUP_SIGNAL_RETURN_PROBE hit\n");
++    static const bool audit = std::getenv("PSUP_UNITY_AUDIT") != nullptr;
++    if (audit && ((frame.gpr[2] >= 0x20000000 && adapter->Name().starts_with("rTXw65xmLIA#")) ||
++                  (frame.gpr[6] >= 0x20000000 && adapter->Name().starts_with("7oxv3PPCumo#")))) {
++        static std::atomic_uint32_t count{};
++        if (count.fetch_add(1, std::memory_order_relaxed) < 32) {
++            const bool direct = adapter->Name().starts_with("rTXw65xmLIA#");
++            std::fprintf(stderr, "PSUP_ALLOC19 kind=%s len=%#llx\n", direct ? "direct" : "reserve",
++                         static_cast<unsigned long long>(frame.gpr[direct ? 2 : 6]));
++            auto fp = frame.gpr[5];
++            for (int depth = 0; depth < 10; ++depth) {
++                const auto ptr = depth == 0 ? frame.rsp : fp;
++                if (ptr < frame.rsp || ptr - frame.rsp > 1024 * 1024 || ptr > UINTPTR_MAX - 16 ||
++                    !ValidateRange(this, ptr, 16, false)) break;
++                u64 words[2]{};
++                std::memcpy(words, reinterpret_cast<const void*>(ptr), sizeof(words));
++                const auto pc = words[depth ? 1 : 0];
++                if (pc >= 0x800000000ULL && pc < 0x900000000ULL)
++                    std::fprintf(stderr, "PSUP_FRAME19 depth=%d pc=%#llx\n", depth,
++                                 static_cast<unsigned long long>(pc));
++                if (depth && words[0] <= fp) break;
++                if (depth) fp = words[0];
 +            }
-+            return true;
 +        }
-         return HleCallFailure{ENOSYS, Name()};
++    }
+     const auto result = adapter->Invoke(frame);
+     if (const auto* failure = std::get_if<HleCallFailure>(&result)) {
+         if (trace) {
+@@ -101,6 +138,17 @@ Fex::EngineResult<bool> HleGuestBridge::Invoke(HleCallFrame& frame) {
+                          static_cast<int>(adapter->Name().size()), adapter->Name().data(),
+                          failure->error);
+         }
++        if (failure->error == EFAULT && failure->name.starts_with(copy_nid)) {
++            static std::atomic_uint32_t rejects{};
++            if (rejects.fetch_add(1, std::memory_order_relaxed) < 32) {
++                const auto classify = [](u64 value) {
++                    return value == 0 ? "null" : value < 4096 ? "low" : "other";
++                };
++                std::fprintf(stderr, "PSUP_COPY_REJECT dst=%s src=%s bytes=%llu\n",
++                             classify(frame.gpr[7]), classify(frame.gpr[6]),
++                             static_cast<unsigned long long>(frame.gpr[2]));
++            }
++        }
+         Report(*failure);
+         return Fex::EngineFailure{Fex::EngineStage::Bridge, failure->error};
      }
- };
+diff --git a/src/core/libraries/kernel/file_system.cpp b/src/core/libraries/kernel/file_system.cpp
+index 95c4e93..0b428e4 100644
+--- a/src/core/libraries/kernel/file_system.cpp
++++ b/src/core/libraries/kernel/file_system.cpp
+@@ -2,6 +2,9 @@
+ // SPDX-License-Identifier: GPL-2.0-or-later
+ 
+ #include <map>
++#include <atomic>
++#include <cstdio>
++#include <cstdlib>
+ #include <ranges>
+ #include <magic_enum/magic_enum.hpp>
+ 
+@@ -355,10 +358,31 @@ s64 PS4_SYSV_ABI sceKernelWrite(s32 fd, const void* buf, u64 nbytes) {
+ s64 ReadFile(Common::FS::IOFile& file, void* buf, u64 nbytes) {
+     const auto* memory = Core::Memory::Instance();
+     // Invalidate up to the actual number of bytes that could be read.
+-    const auto remaining = file.GetSize() - file.Tell();
+-    memory->InvalidateMemory(reinterpret_cast<VAddr>(buf), std::min<u64>(nbytes, remaining));
+-
+-    return file.ReadRaw<u8>(buf, nbytes);
++    const u64 size = file.GetSize();
++    const u64 pos = file.Tell();
++    const u64 remaining = pos < size ? size - pos : 0;
++    if (remaining && nbytes) {
++        memory->InvalidateMemory(reinterpret_cast<VAddr>(buf), std::min<u64>(nbytes, remaining));
++    }
++    const auto actual = file.ReadRaw<u8>(buf, nbytes);
++    static const bool audit = std::getenv("PSUP_UNITY_AUDIT") != nullptr;
++    if (audit) {
++        const auto name = file.GetPath().filename();
++        const unsigned id = name == "globalgamemanagers" ? 1 :
++                            name == "globalgamemanagers.assets" ? 2 :
++                            name == "global-metadata.dat" ? 3 :
++                            name == "unity default resources" ? 4 : 0;
++        static std::atomic_uint32_t count{};
++        if (id && count.fetch_add(1, std::memory_order_relaxed) < 1024) {
++            unsigned sum = 2166136261U;
++            const auto* data = static_cast<const unsigned char*>(buf);
++            for (size_t i = 0; i < actual; ++i) sum = (sum ^ data[i]) * 16777619U;
++            std::fprintf(stderr, "PSUP_READ19 id=%u pos=%llu size=%llu want=%llu got=%zu sum=%08x\n",
++                         id, static_cast<unsigned long long>(pos), static_cast<unsigned long long>(size),
++                         static_cast<unsigned long long>(nbytes), actual, sum);
++        }
++    }
++    return actual;
+ }
+ 
+ s64 PS4_SYSV_ABI readv(s32 fd, const OrbisKernelIovec* iov, s32 iovcnt) {
+diff --git a/src/core/module.cpp b/src/core/module.cpp
+index fb4e596..4ffd348 100644
+--- a/src/core/module.cpp
++++ b/src/core/module.cpp
+@@ -1,6 +1,8 @@
+ // SPDX-FileCopyrightText: Copyright 2024 shadPS4 Emulator Project
+ // SPDX-License-Identifier: GPL-2.0-or-later
+ 
++#include <cstdio>
++#include <cstdlib>
+ #include "common/alignment.h"
+ #include "common/arch.h"
+ #include "common/assert.h"
+@@ -104,7 +106,12 @@ s32 Module::Start(u64 args, const void* argp, void* param) {
+     const std::array<u64, 3> arguments{args, reinterpret_cast<u64>(argp),
+                                        reinterpret_cast<u64>(param)};
+     auto* linker = Common::Singleton<Linker>::Instance();
++    const bool audit = std::getenv("PSUP_UNITY_AUDIT") != nullptr;
++    if (audit) std::fprintf(stderr, "PSUP_START19 entry=%#llx args=%llu\n",
++        static_cast<unsigned long long>(addr), static_cast<unsigned long long>(args));
+     const auto result = linker->RunGuestFunction(addr, arguments);
++    if (audit) std::fprintf(stderr, "PSUP_END19 entry=%#llx success=%d\n",
++        static_cast<unsigned long long>(addr), std::holds_alternative<u64>(result) ? 1 : 0);
+     if (const auto* failure = std::get_if<GuestExecutionFailure>(&result)) {
+         LOG_ERROR(Core_Linker, "FEX module start {} failed at stage {}: {}", name,
+                   static_cast<int>(failure->Stage), failure->Error);
