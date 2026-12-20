@@ -1,9 +1,9 @@
-# Owl's PSUP — PS4 / Build 13
+# Owl's PSUP — PS4 / Build 14
 
-한국어 — 역전재판 123의 로딩 중 종료를 조사합니다. 길이 0인 복사를 분리하고, 실패한 복사의 방향과 스레드별 데이터 유무만 제한적으로 기록합니다. 실기 검증 전입니다.
+한국어 — 역전재판 123의 시간 변환 반복을 조사합니다. 날짜별 시차 계산과 결과 구조체 크기를 수정한 실험판입니다. 게임 진행 여부는 검증 중입니다.
 
-English — Investigating the Ace Attorney Trilogy startup crash. Empty copies return the destination. Bounded diagnostics distinguish rejected copy arguments and thread-local slot occupancy. Device testing pending.
+English — Test the local time conversion output layout and date-specific offsets during Ace Attorney Trilogy loading. Gameplay validation pending.
 
-中文 — 正在排查《逆转裁判 123》加载时退出的问题。零长度复制直接返回目标地址，限量记录复制参数类别和线程本地槽位状态。等待真机验证。
+中文 — 针对《逆转裁判 123》加载时反复转换时间的现象，测试转换结果结构和按日期计算时差的修改。等待真机验证。
 
-[ARM64 source](https://github.com/zenithblue-oss/shadps4-arm64/tree/be6bc2e9c60799e071dd2fafa6216e8d80ec619c) · Experimental build only.
+ABI reference — [Gih-pt, shadPS4 PR 5848](https://github.com/shadps4-emu/shadPS4/pull/5848). This experiment uses libc calendar conversion on the [pinned ARM64 core](https://github.com/zenithblue-oss/shadps4-arm64/tree/be6bc2e9c60799e071dd2fafa6216e8d80ec619c). No console files, games or saves are uploaded.

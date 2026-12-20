@@ -7874,3 +7874,232 @@ index 5859d69..a29d915 100644
          return pthread->specific[key].data;
      }
  
+diff --git a/src/core/libraries/kernel/time.cpp b/src/core/libraries/kernel/time.cpp
+index cf120d6..73502b6 100644
+--- a/src/core/libraries/kernel/time.cpp
++++ b/src/core/libraries/kernel/time.cpp
+@@ -3,6 +3,7 @@
+ 
+ #include <ctime>
+ #include <thread>
++#include <limits>
+ 
+ #include "common/assert.h"
+ #include "common/native_clock.h"
+@@ -456,21 +457,59 @@ s32 PS4_SYSV_ABI sceKernelGettimezone(OrbisKernelTimezone* tz) {
+     return ORBIS_OK;
+ }
+ 
+-s32 PS4_SYSV_ABI sceKernelConvertLocaltimeToUtc(time_t param_1, int64_t param_2, time_t* seconds,
+-                                                OrbisKernelTimezone* timezone, s32* dst_seconds) {
+-    LOG_INFO(Kernel, "called");
+-    if (timezone) {
+-        sceKernelGettimezone(timezone);
+-        param_1 -= (timezone->tz_minuteswest + timezone->tz_dsttime) * 60;
+-        if (seconds) {
+-            *seconds = param_1;
+-        }
+-        if (dst_seconds) {
+-            *dst_seconds = timezone->tz_dsttime * 60;
++// OrbisTimesec output ABI, see shadps4-emu/shadPS4#5848 (Gih-pt).
++// Resolve the calendar date supplied by the guest, not the current clock.
++static_assert(sizeof(OrbisTimesec) == 16);
++static OrbisTimesec GuestZone(time_t utc) {
++    OrbisTimesec zone{utc, 0, 0};
++    std::tm date{};
++#ifdef _WIN32
++    if (localtime_s(&date, &utc) != 0) return zone;
++    zone.west_sec = -static_cast<s32>(_timezone);
++    if (date.tm_isdst > 0) zone.dst_sec = -static_cast<s32>(_dstbias);
++#else
++    if (!localtime_r(&utc, &date)) return zone;
++    zone.west_sec = static_cast<s32>(date.tm_gmtoff);
++    if (date.tm_isdst > 0) {
++        // Ask libc for standard time on the same calendar date. Some zones
++        // use a half hour of daylight saving instead of a full hour.
++        date.tm_isdst = 0;
++        const auto standard = std::mktime(&date);
++        const auto change = std::difftime(standard, utc);
++        if (standard != -1 && change >= -86400 && change <= 86400) {
++            zone.dst_sec = static_cast<s32>(change);
++            zone.west_sec -= zone.dst_sec;
+         }
+-    } else {
+-        return ORBIS_KERNEL_ERROR_EINVAL;
+     }
++#endif
++    return zone;
++}
++
++s32 PS4_SYSV_ABI sceKernelConvertLocaltimeToUtc(time_t local, s32 hint, time_t* result,
++                                                OrbisTimesec* detail, s32* daylight) {
++    std::tm date{};
++#ifdef _WIN32
++    if (gmtime_s(&date, &local) != 0) return ORBIS_KERNEL_ERROR_EINVAL;
++#else
++    if (!gmtime_r(&local, &date)) return ORBIS_KERNEL_ERROR_EINVAL;
++#endif
++    // A hint resolves a repeated hour. Ignore hints that would change the
++    // calendar time on an unambiguous date.
++    std::tm automatic = date;
++    automatic.tm_isdst = -1;
++    time_t utc = std::mktime(&automatic);
++    if (hint >= 0 && (hint > 0) != (automatic.tm_isdst > 0)) {
++        std::tm candidate = date;
++        candidate.tm_isdst = hint > 0;
++        const auto other = std::mktime(&candidate);
++        if (candidate.tm_year == date.tm_year && candidate.tm_yday == date.tm_yday &&
++            candidate.tm_hour == date.tm_hour && candidate.tm_min == date.tm_min &&
++            candidate.tm_sec == date.tm_sec) utc = other;
++    }
++    const auto zone = GuestZone(utc);
++    if (result) *result = utc;
++    if (detail) *detail = zone;
++    if (daylight) *daylight = zone.dst_sec;
+     return ORBIS_OK;
+ }
+ 
+@@ -485,45 +524,17 @@ Common::NativeClock* GetClock() {
+ 
+ } // namespace Dev
+ 
+-s32 PS4_SYSV_ABI sceKernelConvertUtcToLocaltime(time_t time, time_t* local_time,
+-                                                struct OrbisTimesec* st, u64* dst_sec) {
+-    LOG_TRACE(Kernel, "Called");
+-#ifdef _WIN32
+-    TIME_ZONE_INFORMATION tz{};
+-    DWORD res = GetTimeZoneInformation(&tz);
+-    *local_time = time - tz.Bias;
+-
+-    if (st != nullptr) {
+-        st->t = time;
+-        st->west_sec = -tz.Bias * 60;
+-        st->dst_sec = res == TIME_ZONE_ID_DAYLIGHT ? -_dstbias : 0;
+-    }
+-
+-    if (dst_sec != nullptr) {
+-        *dst_sec = res == TIME_ZONE_ID_DAYLIGHT ? -_dstbias : 0;
+-    }
+-#else
+-#if defined(__APPLE__) || defined(__FreeBSD__)
+-    // std::chrono::current_zone() not available yet.
+-    const auto* time_zone = date::current_zone();
+-#else
+-    const auto* time_zone = std::chrono::current_zone();
+-#endif // __APPLE__
+-    auto info = time_zone->get_info(std::chrono::system_clock::now());
+-
+-    *local_time = info.offset.count() + info.save.count() * 60 + time;
+-
+-    if (st != nullptr) {
+-        st->t = time;
+-        st->west_sec = info.offset.count();
+-        st->dst_sec = info.save.count() * 60;
+-    }
+-
+-    if (dst_sec != nullptr) {
+-        *dst_sec = info.save.count() * 60;
++s32 PS4_SYSV_ABI sceKernelConvertUtcToLocaltime(time_t utc, time_t* result, OrbisTimesec* detail,
++                                                s32* daylight) {
++    const auto zone = GuestZone(utc);
++    const auto offset = static_cast<time_t>(zone.west_sec) + zone.dst_sec;
++    if ((offset > 0 && utc > std::numeric_limits<time_t>::max() - offset) ||
++        (offset < 0 && utc < std::numeric_limits<time_t>::min() - offset)) {
++        return ORBIS_KERNEL_ERROR_EINVAL;
+     }
+-#endif // _WIN32
+-
++    if (result) *result = utc + offset;
++    if (detail) *detail = zone;
++    if (daylight) *daylight = zone.dst_sec;
+     return ORBIS_OK;
+ }
+ 
+diff --git a/src/core/libraries/kernel/time.h b/src/core/libraries/kernel/time.h
+index d876fe7..b9b2e6f 100644
+--- a/src/core/libraries/kernel/time.h
++++ b/src/core/libraries/kernel/time.h
+@@ -41,8 +41,8 @@ struct OrbisKernelTimespec {
+ 
+ struct OrbisTimesec {
+     time_t t;
+-    u32 west_sec;
+-    u32 dst_sec;
++    s32 west_sec;
++    s32 dst_sec;
+ };
+ 
+ constexpr int ORBIS_CLOCK_REALTIME = 0;
+@@ -77,11 +77,10 @@ u64 PS4_SYSV_ABI sceKernelGetProcessTimeCounterFrequency();
+ u64 PS4_SYSV_ABI sceKernelReadTsc();
+ s32 PS4_SYSV_ABI sceKernelClockGettime(u32 clock_id, OrbisKernelTimespec* tp);
+ s32 PS4_SYSV_ABI sceKernelGettimezone(OrbisKernelTimezone* tz);
+-s32 PS4_SYSV_ABI sceKernelConvertLocaltimeToUtc(time_t param_1, int64_t param_2, time_t* seconds,
+-                                                OrbisKernelTimezone* timezone, s32* dst_seconds);
+-
+-s32 PS4_SYSV_ABI sceKernelConvertUtcToLocaltime(time_t time, time_t* local_time, OrbisTimesec* st,
+-                                                u64* dst_sec);
++s32 PS4_SYSV_ABI sceKernelConvertLocaltimeToUtc(time_t local, s32 hint, time_t* result,
++                                                OrbisTimesec* detail, s32* daylight);
++s32 PS4_SYSV_ABI sceKernelConvertUtcToLocaltime(time_t utc, time_t* result, OrbisTimesec* detail,
++                                                s32* daylight);
+ s32 PS4_SYSV_ABI sceKernelUsleep(u32 microseconds);
+ s32 PS4_SYSV_ABI posix_clock_gettime(u32 clock_id, OrbisKernelTimespec* ts);
+ s32 PS4_SYSV_ABI posix_clock_settime(s32 clock_id, OrbisKernelTimespec* tp);
+diff --git a/src/core/libraries/rtc/rtc.cpp b/src/core/libraries/rtc/rtc.cpp
+index ca63d2f..c3411fc 100644
+--- a/src/core/libraries/rtc/rtc.cpp
++++ b/src/core/libraries/rtc/rtc.cpp
+@@ -69,36 +69,25 @@ int PS4_SYSV_ABI sceRtcCompareTick(OrbisRtcTick* pTick1, OrbisRtcTick* pTick2) {
+ int PS4_SYSV_ABI sceRtcConvertLocalTimeToUtc(OrbisRtcTick* pTickLocal, OrbisRtcTick* pTickUtc) {
+     LOG_TRACE(Lib_Rtc, "called");
+ 
+-    if (pTickLocal == nullptr)
+-        return ORBIS_RTC_ERROR_INVALID_POINTER;
+-
+-    time_t seconds;
+-    Kernel::OrbisKernelTimezone timezone;
+-
+-    int convertValue = Kernel::sceKernelConvertLocaltimeToUtc(
+-        (pTickLocal->tick - UNIX_EPOCH_TICKS) / 1000000, 0xffffffff, &seconds, &timezone, 0);
+-
+-    if (convertValue >= 0) {
+-        convertValue = sceRtcTickAddMinutes(
+-            pTickUtc, pTickLocal, -(((timezone.tz_dsttime * 60) - timezone.tz_minuteswest)));
+-    }
+-
+-    return convertValue;
++    if (!pTickLocal || !pTickUtc) return ORBIS_RTC_ERROR_INVALID_POINTER;
++    const auto local = static_cast<time_t>(pTickLocal->tick / 1000000) -
++                       static_cast<time_t>(UNIX_EPOCH_TICKS / 1000000);
++    time_t utc{};
++    const int rc = Kernel::sceKernelConvertLocaltimeToUtc(local, -1, &utc, nullptr, nullptr);
++    if (rc < 0) return rc;
++    pTickUtc->tick = pTickLocal->tick + (utc - local) * 1000000;
++    return ORBIS_OK;
+ }
+ 
+ int PS4_SYSV_ABI sceRtcConvertUtcToLocalTime(OrbisRtcTick* pTickUtc, OrbisRtcTick* pTickLocal) {
+-    LOG_TRACE(Lib_Rtc, "called");
+-
+-    if (pTickUtc == nullptr)
+-        return ORBIS_RTC_ERROR_INVALID_POINTER;
+-
+-    Kernel::OrbisKernelTimezone timeZone;
+-    int returnValue = Kernel::sceKernelGettimezone(&timeZone);
+-
+-    sceRtcTickAddMinutes(pTickLocal, pTickUtc,
+-                         -(timeZone.tz_minuteswest - (timeZone.tz_dsttime * 60)));
+-
+-    return 0;
++    if (!pTickUtc || !pTickLocal) return ORBIS_RTC_ERROR_INVALID_POINTER;
++    const auto utc = static_cast<time_t>(pTickUtc->tick / 1000000) -
++                     static_cast<time_t>(UNIX_EPOCH_TICKS / 1000000);
++    time_t local{};
++    const int rc = Kernel::sceKernelConvertUtcToLocaltime(utc, &local, nullptr, nullptr);
++    if (rc < 0) return rc;
++    pTickLocal->tick = pTickUtc->tick + (local - utc) * 1000000;
++    return ORBIS_OK;
+ }
+ 
+ int PS4_SYSV_ABI sceRtcEnd() {
