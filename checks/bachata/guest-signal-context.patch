@@ -165,51 +165,38 @@ index e819b8f..072b572 100644
  }
  
  } // namespace Libraries::Kernel
---- a/src/input/controller.h
-+++ b/src/input/controller.h
-@@ -93,6 +93,7 @@
-     void DisconnectController();
+diff --git a/src/imgui/renderer/imgui_core.cpp b/src/imgui/renderer/imgui_core.cpp
+index d57be0d..4ecf297 100644
+--- a/src/imgui/renderer/imgui_core.cpp
++++ b/src/imgui/renderer/imgui_core.cpp
+@@ -101,11 +101,20 @@ void Initialize(const ::Vulkan::Instance& instance, const Frontend::WindowSDL& w
+     FontStack::AddPrimaryUiFont(io.Fonts, 128.0f, console_language, font_cfg, false);
  
-     void ReadState(State* state, bool* isConnected, int* connectedCount);
-+    bool ReadRemoteState(State* state);
-     int ReadStates(State* states, int states_num, bool* isConnected, int* connectedCount);
+     // Big Picture
+-    FontStack::AddPrimaryUiFont(ImGui::GetIO().Fonts, 64.0f, EmulatorSettings.GetConsoleLanguage(),
+-                                font_cfg, true);
++#ifdef ENABLE_BACHATA_RUNTIME
++    // PSUP supplies its own library UI. Duplicating the 32px Hangul set at 64px
++    // grew the atlas to 4096x17974, beyond the mobile GPU's 16384px limit.
++    constexpr bool include_large_cjk = false;
++#else
++    constexpr bool include_large_cjk = true;
++#endif
++    FontStack::AddPrimaryUiFont(io.Fonts, 64.0f, console_language, font_cfg, include_large_cjk);
  
-     void Button(Libraries::Pad::OrbisPadButtonDataOffset button, bool isPressed);
-@@ -137,6 +138,7 @@
-     void PushState();
+     std::fprintf(stderr, "BACHATA_IMGUI_FONTS_BUILD\n");
+     io.Fonts->Build();
++    std::fprintf(stderr, "BACHATA_IMGUI_ATLAS width=%d height=%d maxImageDimension2D=%u\n",
++                 io.Fonts->TexWidth, io.Fonts->TexHeight,
++                 instance.GetPhysicalDevice().getProperties().limits.maxImageDimension2D);
+     std::fprintf(stderr, "BACHATA_IMGUI_FONTS_READY\n");
  
-     bool m_connected = false;
-+    bool m_remote_active = false;
-     int m_connected_count = 0;
-     u8 m_touch_count = 0;
-     u8 m_secondary_touch_count = 0;
---- a/src/input/controller.cpp
-+++ b/src/input/controller.cpp
-@@ -97,6 +97,13 @@
-     *state = m_state;
- }
- 
-+bool GameController::ReadRemoteState(State* state) {
-+    std::lock_guard lock(m_states_queue_mutex);
-+    if (!m_remote_active) return false;
-+    *state = m_state;
-+    return true;
-+}
-+
- int GameController::ReadStates(State* states, int states_num, bool* isConnected,
-                                int* connectedCount) {
-     *isConnected = m_connected;
-@@ -131,6 +138,7 @@
-                                       float touch_x, float touch_y) {
-     std::lock_guard lock(m_states_queue_mutex);
-     m_connected = true;
-+    m_remote_active = true;
-     m_connected_count = 1;
-     m_state.buttonsState = buttons;
-     for (int i = 0; i < std::to_underlying(Axis::AxisMax); ++i) {
+     io.FontGlobalScale = 0.5f;
+diff --git a/src/imgui/renderer/imgui_impl_sdl3.cpp b/src/imgui/renderer/imgui_impl_sdl3.cpp
+index 679aeb8..c784165 100644
 --- a/src/imgui/renderer/imgui_impl_sdl3.cpp
 +++ b/src/imgui/renderer/imgui_impl_sdl3.cpp
-@@ -739,6 +739,49 @@
+@@ -739,6 +739,49 @@ static void UpdateGamepads() {
  
      auto& controllers = *Common::Singleton<Input::GameControllers>::Instance();
      SDL_Gamepad* SDLGamepad = controllers[0]->m_sdl_gamepad;
@@ -259,3 +246,49 @@ index e819b8f..072b572 100644
      // Update list of gamepads to use
      if (bd->want_update_gamepads_list && bd->gamepad_mode != ImGui_ImplSDL3_GamepadMode_Manual) {
          if (SDLGamepad) {
+diff --git a/src/input/controller.cpp b/src/input/controller.cpp
+index 8a5d21b..c768329 100644
+--- a/src/input/controller.cpp
++++ b/src/input/controller.cpp
+@@ -97,6 +97,13 @@ void GameController::ReadState(State* state, bool* isConnected, int* connectedCo
+     *state = m_state;
+ }
+ 
++bool GameController::ReadRemoteState(State* state) {
++    std::lock_guard lock(m_states_queue_mutex);
++    if (!m_remote_active) return false;
++    *state = m_state;
++    return true;
++}
++
+ int GameController::ReadStates(State* states, int states_num, bool* isConnected,
+                                int* connectedCount) {
+     *isConnected = m_connected;
+@@ -131,6 +138,7 @@ void GameController::ApplyRemoteState(OrbisPadButtonDataOffset buttons,
+                                       float touch_x, float touch_y) {
+     std::lock_guard lock(m_states_queue_mutex);
+     m_connected = true;
++    m_remote_active = true;
+     m_connected_count = 1;
+     m_state.buttonsState = buttons;
+     for (int i = 0; i < std::to_underlying(Axis::AxisMax); ++i) {
+diff --git a/src/input/controller.h b/src/input/controller.h
+index f3c49ec..0c5c219 100644
+--- a/src/input/controller.h
++++ b/src/input/controller.h
+@@ -93,6 +93,7 @@ public:
+     void DisconnectController();
+ 
+     void ReadState(State* state, bool* isConnected, int* connectedCount);
++    bool ReadRemoteState(State* state);
+     int ReadStates(State* states, int states_num, bool* isConnected, int* connectedCount);
+ 
+     void Button(Libraries::Pad::OrbisPadButtonDataOffset button, bool isPressed);
+@@ -137,6 +138,7 @@ private:
+     void PushState();
+ 
+     bool m_connected = false;
++    bool m_remote_active = false;
+     int m_connected_count = 0;
+     u8 m_touch_count = 0;
+     u8 m_secondary_touch_count = 0;
