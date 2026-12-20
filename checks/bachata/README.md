@@ -1,15 +1,9 @@
-# Owl's PSUP — PS4 IME experiment
+# Owl's PSUP — PS4 / Build 13
 
-## 한국어
+한국어 — 역전재판 123의 로딩 중 종료를 조사합니다. 길이 0인 복사를 분리하고, 실패한 복사의 방향과 스레드별 데이터 유무만 제한적으로 기록합니다. 실기 검증 전입니다.
 
-11번 시험판에서 한국어 입력창과 슈퍼로봇대전 V 전투 대사의 한글 표시를 확인했습니다. 12번에서는 한국어를 허용하는 일반 입력창에 두벌식 조합과 한영 전환을 추가합니다. PC에서 조합과 지우기를 확인했고 실기 입력은 검증 전입니다. 이스 오리진의 오프닝 이후 로딩 문제는 조사 중입니다.
+English — Investigating the Ace Attorney Trilogy startup crash. Empty copies return the destination. Bounded diagnostics distinguish rejected copy arguments and thread-local slot occupancy. Device testing pending.
 
-## English
+中文 — 正在排查《逆转裁判 123》加载时退出的问题。零长度复制直接返回目标地址，限量记录复制参数类别和线程本地槽位状态。等待真机验证。
 
-Build 11 displayed Korean names and Super Robot Wars V battle dialogue on the test device. Build 12 adds Dubeolsik composition and Korean/English switching for eligible text fields. Composition and backspace passed local tests. Device input validation is pending. Ys Origin still needs investigation after the opening.
-
-## 中文
-
-第 11 版已在真机上确认韩文姓名和《超级机器人大战 V》战斗对话显示正常。第 12 版为允许韩语的普通输入框加入韩语两套式键盘和韩英切换。组字与退格已通过本地测试，真机输入尚待验证。《伊苏：起源》开场后的加载问题仍在调查中。
-
-Public core revision [be6bc2e](https://github.com/zenithblue-oss/shadps4-arm64/tree/be6bc2e9c60799e071dd2fafa6216e8d80ec619c). Experimental managed runtime. No games, saves, account data, console files or signing keys are included.
+[ARM64 source](https://github.com/zenithblue-oss/shadps4-arm64/tree/be6bc2e9c60799e071dd2fafa6216e8d80ec619c) · Experimental build only.

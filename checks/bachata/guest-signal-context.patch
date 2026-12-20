@@ -7789,3 +7789,88 @@ index 0000000..6660483
 +    return p.first ? prev - (0x314f + v - p.first) * 28 : initial[n / 588];
 +}
 +} // namespace Libraries::Ime::Hangul
+diff --git a/src/core/guest_cpu/fex_hle_bridge.cpp b/src/core/guest_cpu/fex_hle_bridge.cpp
+index 9362cb7..e753747 100644
+--- a/src/core/guest_cpu/fex_hle_bridge.cpp
++++ b/src/core/guest_cpu/fex_hle_bridge.cpp
+@@ -92,6 +92,19 @@ Fex::EngineResult<bool> HleGuestBridge::Invoke(HleCallFrame& frame) {
+     frame.revoke_host_range = RevokeHostRange;
+     frame.host_range_context = this;
+     const ActiveHleCallScope active_frame{frame};
++    // The SysV argument order for memcpy is RDI, RSI, RDX. Empty copies
++    // require no guest memory access, even for end-of-buffer addresses.
++    constexpr auto copy_nid = "Q3VBxCXhUHs#";
++    if (frame.gpr[2] == 0 && adapter->Name().starts_with(copy_nid)) {
++        frame.gpr[0] = frame.gpr[7];
++        static std::atomic_uint32_t empty{};
++        if (empty.load(std::memory_order_relaxed) < 8 &&
++            empty.fetch_add(1, std::memory_order_relaxed) < 8) {
++            std::fprintf(stderr, "PSUP_EMPTY_COPY dstLow=%d srcLow=%d\n",
++                         frame.gpr[7] < 4096, frame.gpr[6] < 4096);
++        }
++        return true;
++    }
+     const auto result = adapter->Invoke(frame);
+     if (const auto* failure = std::get_if<HleCallFailure>(&result)) {
+         if (trace) {
+@@ -101,6 +114,17 @@ Fex::EngineResult<bool> HleGuestBridge::Invoke(HleCallFrame& frame) {
+                          static_cast<int>(adapter->Name().size()), adapter->Name().data(),
+                          failure->error);
+         }
++        if (failure->error == EFAULT && failure->name.starts_with(copy_nid)) {
++            static std::atomic_uint32_t rejects{};
++            if (rejects.fetch_add(1, std::memory_order_relaxed) < 32) {
++                const auto classify = [](u64 value) {
++                    return value == 0 ? "null" : value < 4096 ? "low" : "other";
++                };
++                std::fprintf(stderr, "PSUP_COPY_REJECT dst=%s src=%s bytes=%llu\n",
++                             classify(frame.gpr[7]), classify(frame.gpr[6]),
++                             static_cast<unsigned long long>(frame.gpr[2]));
++            }
++        }
+         Report(*failure);
+         return Fex::EngineFailure{Fex::EngineStage::Bridge, failure->error};
+     }
+diff --git a/src/core/libraries/kernel/threads/pthread_spec.cpp b/src/core/libraries/kernel/threads/pthread_spec.cpp
+index 5859d69..a29d915 100644
+--- a/src/core/libraries/kernel/threads/pthread_spec.cpp
++++ b/src/core/libraries/kernel/threads/pthread_spec.cpp
+@@ -7,6 +7,7 @@
+ #include "core/libraries/libs.h"
+ #ifdef SHADPS4_ENABLE_FEX_GUEST_CPU
+ #include "core/guest_cpu/guest_callback.h"
++#include <cstdio>
+ #endif
+ 
+ namespace Libraries::Kernel {
+@@ -128,6 +129,15 @@ int PS4_SYSV_ABI posix_pthread_setspecific(PthreadKeyT key, const void* value) {
+     } else if (value == nullptr) {
+         pthread->specific_data_count--;
+     }
++#ifdef SHADPS4_ENABLE_FEX_GUEST_CPU
++    // Report key lifecycle only. Avoid logging the application data or address.
++    static thread_local unsigned set_count{};
++    if (set_count < 24) {
++        ++set_count;
++        std::fprintf(stderr, "PSUP_TLS_SET key=%u populated=%d\n",
++                     static_cast<unsigned>(key), value != nullptr);
++    }
++#endif
+     pthread->specific[key].data = value;
+     pthread->specific[key].seqno = ThreadKeytable[key].seqno;
+     return 0;
+@@ -142,6 +152,14 @@ const void* PS4_SYSV_ABI posix_pthread_getspecific(PthreadKeyT key) {
+ 
+     if (ThreadKeytable[key].allocated &&
+         (pthread->specific[key].seqno == ThreadKeytable[key].seqno)) {
++#ifdef SHADPS4_ENABLE_FEX_GUEST_CPU
++        static thread_local unsigned get_count{};
++        if (get_count < 16) {
++            ++get_count;
++            std::fprintf(stderr, "PSUP_TLS_GET key=%u populated=%d\n",
++                         static_cast<unsigned>(key), pthread->specific[key].data != nullptr);
++        }
++#endif
+         return pthread->specific[key].data;
+     }
+ 
