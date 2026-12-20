@@ -245,6 +245,83 @@ index 9362cb7..f103fa4 100644
          Report(*failure);
          return Fex::EngineFailure{Fex::EngineStage::Bridge, failure->error};
      }
+diff --git a/src/core/linker.cpp b/src/core/linker.cpp
+index e887b31..1db701b 100644
+--- a/src/core/linker.cpp
++++ b/src/core/linker.cpp
+@@ -17,6 +17,9 @@
+ #include "core/emulator_settings.h"
+ #ifdef SHADPS4_ENABLE_FEX_GUEST_CPU
+ #include "core/guest_cpu/fex_guest_cpu.h"
++#include "core/libraries/kernel/threads/pthread.h"
++#include <cstdlib>
++#include <cstdio>
+ #include "core/guest_cpu/fex_hle_bridge.h"
+ #include "core/guest_cpu/guest_memory_validation_cache.h"
+ #include "core/guest_cpu/hle_call_adapter.h"
+@@ -407,27 +410,43 @@ Linker::GuestFunctionResult Linker::RunGuestMain(EntryParams* params) {
+         stackSize = std::clamp<std::size_t>(*proc->main_thread_stack_size, 64_KB, 64_MB);
+         stackSize = Common::AlignUp(stackSize, 16_KB);
+     }
+-    GuestStackMapping stack{*memory, stackSize, "FEX main guest stack"};
+-    if (!stack.IsValid()) {
+-        return GuestExecutionFailure{GuestExecutionStage::Mapping,
+-                                     stack.Error() == 0 ? ENOMEM : stack.Error()};
++    // Guest collectors discover roots via pthread attributes. A second stack
++    // makes the main thread's live frames invisible to such collectors.
++    const auto* self = Libraries::Kernel::g_curthread;
++    const VAddr low = self ? reinterpret_cast<VAddr>(self->attr.stackaddr_attr) : 0;
++    const u64 span = self ? self->attr.stacksize_attr : 0;
++    const bool use_attr = low && span >= stackSize && span <= 128_MB &&
++        low <= UINT64_MAX - span && ValidateGuestMemory(memory, low, span, true) &&
++        !std::getenv("PSUP_SEPARATE_MAIN_STACK");
++    std::optional<GuestStackMapping> fallback;
++    if (!use_attr) {
++        fallback.emplace(*memory, stackSize, "FEX main guest stack");
++        if (!fallback->IsValid()) {
++            return GuestExecutionFailure{GuestExecutionStage::Mapping,
++                                         fallback->Error() == 0 ? ENOMEM : fallback->Error()};
++        }
+     }
+-
+     EntryParams guestParams = *params;
+-    auto cursor = stack.Top();
++    auto cursor = use_attr ? (low + span) & ~u64{15} : fallback->Top();
++    const auto floor = cursor - stackSize;
++    std::fprintf(stderr,"PSUP_STACK23 shared=%d requested=%llu pthread=%llu\n",use_attr?1:0,
++        static_cast<unsigned long long>(stackSize),static_cast<unsigned long long>(span));
+     for (int index = params->argc - 1; index >= 0; --index) {
+         if (params->argv[index] == nullptr) {
+             guestParams.argv[index] = nullptr;
+             continue;
+         }
+         const auto length = std::strlen(params->argv[index]) + 1;
+-        if (cursor < length) {
++        if (cursor - floor < length) {
+             return GuestExecutionFailure{GuestExecutionStage::Mapping, EOVERFLOW};
+         }
+         cursor -= length;
+         std::memcpy(reinterpret_cast<void*>(cursor), params->argv[index], length);
+         guestParams.argv[index] = reinterpret_cast<const char*>(cursor);
+     }
++    if (cursor - floor < sizeof(EntryParams) + 64) {
++        return GuestExecutionFailure{GuestExecutionStage::Mapping, EOVERFLOW};
++    }
+     cursor = Common::AlignDown(cursor - sizeof(EntryParams), 16ULL);
+     std::memcpy(reinterpret_cast<void*>(cursor), &guestParams, sizeof(guestParams));
+     const auto guestParamsAddress = cursor;
+@@ -477,6 +496,11 @@ void Linker::Execute(const std::vector<std::string>& args) {
+         Relocate(m.get());
+     }
+ 
++#ifdef SHADPS4_ENABLE_FEX_GUEST_CPU
++    // All guest import addresses are now populated, before first execution.
++    for (const auto& m : m_modules) m->BindMainSemaphores();
++#endif
++
+     // Configure the direct and flexible memory regions.
+     u64 fmem_size = ORBIS_KERNEL_FLEXIBLE_MEMORY_SIZE;
+     bool use_extended_mem1 = true, use_extended_mem2 = true;
 diff --git a/src/core/signals.cpp b/src/core/signals.cpp
 index 7d14259..d3fa593 100644
 --- a/src/core/signals.cpp
@@ -5251,22 +5328,6 @@ index 95c4e93..0b428e4 100644
  }
  
  s64 PS4_SYSV_ABI readv(s32 fd, const OrbisKernelIovec* iov, s32 iovcnt) {
-diff --git a/src/core/linker.cpp b/src/core/linker.cpp
-index e887b31..ba7413f 100644
---- a/src/core/linker.cpp
-+++ b/src/core/linker.cpp
-@@ -477,6 +477,11 @@ void Linker::Execute(const std::vector<std::string>& args) {
-         Relocate(m.get());
-     }
- 
-+#ifdef SHADPS4_ENABLE_FEX_GUEST_CPU
-+    // All guest import addresses are now populated, before first execution.
-+    for (const auto& m : m_modules) m->BindMainSemaphores();
-+#endif
-+
-     // Configure the direct and flexible memory regions.
-     u64 fmem_size = ORBIS_KERNEL_FLEXIBLE_MEMORY_SIZE;
-     bool use_extended_mem1 = true, use_extended_mem2 = true;
 diff --git a/src/core/module.cpp b/src/core/module.cpp
 index fb4e596..2399927 100644
 --- a/src/core/module.cpp

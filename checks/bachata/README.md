@@ -1,1 +1,1 @@
-# PSUP ARM64 · 오류 위치 추적 / Guest instruction diagnostics / 故障指令定位
+# PSUP ARM64 · 메인 스택 일치 / Match guest main stack / 主线程栈对齐
