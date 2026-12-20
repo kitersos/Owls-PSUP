@@ -1,8 +1,24 @@
 diff --git a/src/core/fex/fex_guest_engine.cpp b/src/core/fex/fex_guest_engine.cpp
-index 2271f97..25c3c36 100644
+index 2271f97..2daf18c 100644
 --- a/src/core/fex/fex_guest_engine.cpp
 +++ b/src/core/fex/fex_guest_engine.cpp
-@@ -550,11 +550,38 @@ public:
+@@ -17,6 +17,7 @@
+ #include <FEXCore/Utils/ArchHelpers/Arm64.h>
+ #include <FEXCore/Utils/LogManager.h>
+ 
++#include <signal.h>
+ #include <sys/mman.h>
+ #include <unistd.h>
+ #include <ucontext.h>
+@@ -92,6 +93,7 @@ struct PendingOrbisSignalState final {
+   std::array<std::uint64_t, 31> HostGprs {};
+ };
+ thread_local PendingOrbisSignalState PendingOrbisSignal {};
++thread_local volatile sig_atomic_t LastGuestOp24{};
+ 
+ class FexExecutionSignalScope final {
+ public:
+@@ -550,11 +552,38 @@ public:
        }
      }
  
@@ -46,7 +62,7 @@ index 2271f97..25c3c36 100644
      if (!looks_guest(work_rsp)) {
        std::fprintf(stderr,
                     "BACHATA_FEX_SIGNAL flush abort: no guest stack frame_rsp=%#lx\n",
-@@ -566,45 +593,42 @@ public:
+@@ -566,45 +595,42 @@ public:
        return;
      }
  
@@ -128,7 +144,7 @@ index 2271f97..25c3c36 100644
      state.gregs[REG_RDI] = static_cast<uint64_t>(static_cast<uint32_t>(sig));
      state.gregs[REG_RSI] = ctx_addr;
  
-@@ -683,10 +707,7 @@ public:
+@@ -683,10 +709,7 @@ public:
                   static_cast<unsigned long>(state.rip),
                   static_cast<unsigned long>(state.gregs[REG_RSP]));
  
@@ -140,7 +156,18 @@ index 2271f97..25c3c36 100644
      PendingOrbisSignal.Flushing = false;
    }
  
-@@ -913,6 +934,12 @@ GuestCode BuildGuestCode() {
+@@ -710,7 +733,10 @@ public:
+     for (size_t index = 0; index < hleFrame.xmm.size(); ++index) {
+       hleFrame.xmm[index] = {frame->State.xmm.sse.data[index][0], frame->State.xmm.sse.data[index][1]};
+     }
++    const auto previous_op24 = LastGuestOp24;
++    LastGuestOp24 = static_cast<sig_atomic_t>(hleFrame.operation);
+     auto result = Bridge.Invoke(hleFrame);
++    LastGuestOp24 = previous_op24;
+     if (const auto* error = std::get_if<EngineFailure>(&result)) {
+       invocation->Failure = *error;
+       frame->State.gregs[FEXCore::X86State::REG_RAX] = static_cast<uint64_t>(-error->Error);
+@@ -913,6 +939,12 @@ GuestCode BuildGuestCode() {
  
  } // namespace
  
@@ -153,6 +180,19 @@ index 2271f97..25c3c36 100644
  bool BachataQueryGuestRipSyscall(uint64_t* out_rip, uint64_t* out_syscall) noexcept {
    // Async-signal-safe: only dereferences thread-local pointer + frame struct.
    // ActiveFexExecution is thread_local, set by FexExecutionSignalScope during
+@@ -984,10 +1016,10 @@ bool DeliverGuestOrbisSignal(int orbis_sig, siginfo_t* info, void* rawContext,
+ #endif
+ 
+   std::fprintf(stderr,
+-               "BACHATA_FEX_SIGNAL defer orbis_sig=%d handler=%#lx active=%d host_pc=%#lx host_sp=%#lx in_jit=%d\n",
++               "BACHATA_FEX_SIGNAL defer orbis_sig=%d handler=%#lx active=%d host_pc=%#lx host_sp=%#lx in_jit=%d op24=%d\n",
+                orbis_sig, static_cast<unsigned long>(guest_handler), active ? 1 : 0,
+                static_cast<unsigned long>(host_pc), static_cast<unsigned long>(host_sp),
+-               in_jit ? 1 : 0);
++               in_jit ? 1 : 0, static_cast<int>(LastGuestOp24));
+ 
+   // Delivery is deferred to a safe HLE boundary. It is never safe to run the
+   // guest handler (nested HandleCallback re-enters the JIT) from async-signal
 diff --git a/src/core/fex/fex_guest_engine.h b/src/core/fex/fex_guest_engine.h
 index 62f5bdc..5fd4879 100644
 --- a/src/core/fex/fex_guest_engine.h
@@ -245,6 +285,127 @@ index 9362cb7..f103fa4 100644
          Report(*failure);
          return Fex::EngineFailure{Fex::EngineStage::Bridge, failure->error};
      }
+diff --git a/src/core/libraries/kernel/equeue.cpp b/src/core/libraries/kernel/equeue.cpp
+index 12fc068..efc1505 100644
+--- a/src/core/libraries/kernel/equeue.cpp
++++ b/src/core/libraries/kernel/equeue.cpp
+@@ -1,6 +1,10 @@
+ // SPDX-FileCopyrightText: Copyright 2024-2026 shadPS4 Emulator Project
+ // SPDX-License-Identifier: GPL-2.0-or-later
+ 
++#ifdef SHADPS4_ENABLE_FEX_GUEST_CPU
++#include <chrono>
++namespace Core::Fex { void FlushPendingGuestOrbisSignal() noexcept; }
++#endif
+ #include <thread>
+ #include <magic_enum/magic_enum.hpp>
+ 
+@@ -195,11 +199,34 @@ int EqueueInternal::WaitForEvents(OrbisKernelEvent* ev, int num, const OrbisKern
+     if (micros == 0) {
+         // Wait indefinitely for events
+         std::unique_lock lock{m_mutex};
++#ifdef SHADPS4_ENABLE_FEX_GUEST_CPU
++        while (!m_cond.wait_for(lock, std::chrono::milliseconds{8}, predicate)) {
++            lock.unlock();
++            Core::Fex::FlushPendingGuestOrbisSignal();
++            lock.lock();
++        }
++#else
+         m_cond.wait(lock, predicate);
++#endif
+     } else {
+         // Wait up until the timeout value
+         std::unique_lock lock{m_mutex};
++#ifdef SHADPS4_ENABLE_FEX_GUEST_CPU
++        const auto deadline = std::chrono::steady_clock::now() + std::chrono::microseconds(micros);
++        bool ready = predicate();
++        while (!ready && std::chrono::steady_clock::now() < deadline) {
++            const auto slice = std::min(deadline, std::chrono::steady_clock::now() + std::chrono::milliseconds{8});
++            ready = m_cond.wait_until(lock, slice, predicate);
++            if (!ready && slice < deadline) {
++                lock.unlock();
++                Core::Fex::FlushPendingGuestOrbisSignal();
++                lock.lock();
++                ready = predicate();
++            }
++        }
++#else
+         m_cond.wait_for(lock, std::chrono::microseconds(micros), predicate);
++#endif
+     }
+ 
+     return count;
+diff --git a/src/core/libraries/kernel/threads/event_flag.cpp b/src/core/libraries/kernel/threads/event_flag.cpp
+index 4ad15ae..d29e352 100644
+--- a/src/core/libraries/kernel/threads/event_flag.cpp
++++ b/src/core/libraries/kernel/threads/event_flag.cpp
+@@ -3,6 +3,10 @@
+ 
+ #include <condition_variable>
+ #include <mutex>
++#ifdef SHADPS4_ENABLE_FEX_GUEST_CPU
++#include <chrono>
++namespace Core::Fex { void FlushPendingGuestOrbisSignal() noexcept; }
++#endif
+ #include <thread>
+ 
+ #include "common/assert.h"
+@@ -59,9 +63,33 @@ public:
+         };
+ 
+         if (infinitely) {
++#ifdef SHADPS4_ENABLE_FEX_GUEST_CPU
++        while (!m_cond_var.wait_for(lock, std::chrono::milliseconds{8}, waitFunc)) {
++            lock.unlock();
++            Core::Fex::FlushPendingGuestOrbisSignal();
++            lock.lock();
++        }
++#else
+             m_cond_var.wait(lock, waitFunc);
++#endif
+         } else {
++#ifdef SHADPS4_ENABLE_FEX_GUEST_CPU
++        const auto deadline = std::chrono::steady_clock::now() + std::chrono::microseconds(micros);
++        bool ready = waitFunc();
++        while (!ready && std::chrono::steady_clock::now() < deadline) {
++            const auto slice = std::min(deadline, std::chrono::steady_clock::now() + std::chrono::milliseconds{8});
++            ready = m_cond_var.wait_until(lock, slice, waitFunc);
++            if (!ready && slice < deadline) {
++                lock.unlock();
++                Core::Fex::FlushPendingGuestOrbisSignal();
++                lock.lock();
++                ready = waitFunc();
++            }
++        }
++        if (!ready) {
++#else
+             if (!m_cond_var.wait_for(lock, std::chrono::microseconds(micros), waitFunc)) {
++#endif
+                 if (result != nullptr) {
+                     *result = m_bits;
+                 }
+diff --git a/src/core/libraries/kernel/threads/mutex.cpp b/src/core/libraries/kernel/threads/mutex.cpp
+index 131bc07..2b19685 100644
+--- a/src/core/libraries/kernel/threads/mutex.cpp
++++ b/src/core/libraries/kernel/threads/mutex.cpp
+@@ -221,7 +221,17 @@ s32 PthreadMutex::Lock(const OrbisKernelTimespec* abstime, u64 usec) {
+ 
+     s32 ret = 0;
+     if (abstime == nullptr) {
++#ifdef SHADPS4_ENABLE_FEX_GUEST_CPU
++        // A stopped guest may own this mutex. Service queued GC requests before
++        // reacquiring; never invoke a guest callback while holding the mutex.
++        if (!m_lock.try_lock()) {
++            while (!m_lock.try_lock_for(std::chrono::milliseconds{8})) {
++                Core::Fex::FlushPendingGuestOrbisSignal();
++            }
++        }
++#else
+         m_lock.lock();
++#endif
+     } else if (abstime != THR_RELTIME && (abstime->tv_nsec < 0 || abstime->tv_nsec >= 1000000000))
+         [[unlikely]] {
+         ret = POSIX_EINVAL;
 diff --git a/src/core/linker.cpp b/src/core/linker.cpp
 index e887b31..1db701b 100644
 --- a/src/core/linker.cpp

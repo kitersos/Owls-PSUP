@@ -1,1 +1,1 @@
-# PSUP ARM64 · 메인 스택 일치 / Match guest main stack / 主线程栈对齐
+# PSUP ARM64 · 대기 중 신호 처리 / Guest signals during waits / 等待中处理信号
