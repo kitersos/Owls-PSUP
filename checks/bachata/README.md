@@ -1,9 +1,7 @@
-# Owl's PSUP — PS4 / Build 14
+# Owl's PSUP · PS4 · Build 16
 
-한국어 — 역전재판 123의 시간 변환 반복을 조사합니다. 날짜별 시차 계산과 결과 구조체 크기를 수정한 실험판입니다. 게임 진행 여부는 검증 중입니다.
+한국어 — 그래픽 작업 중 출력 재시도를 다음 명령 처리 시점으로 넘기고 대기 로그를 제한합니다. 첫 화면과 메뉴 진입을 시험합니다.
 
-English — Test the local time conversion output layout and date-specific offsets during Ace Attorney Trilogy loading. Gameplay validation pending.
+English — Defer retries to the next command batch inside graphics tasks and rate-limit fence diagnostics. Test startup and menu entry.
 
-中文 — 针对《逆转裁判 123》加载时反复转换时间的现象，测试转换结果结构和按日期计算时差的修改。等待真机验证。
-
-ABI reference — [Gih-pt, shadPS4 PR 5848](https://github.com/shadps4-emu/shadPS4/pull/5848). This experiment uses libc calendar conversion on the [pinned ARM64 core](https://github.com/zenithblue-oss/shadps4-arm64/tree/be6bc2e9c60799e071dd2fafa6216e8d80ec619c). No console files, games or saves are uploaded.
+中文 — 图形任务中的显示重试延至下一批命令，限制等待日志频率。测试启动和进入菜单。

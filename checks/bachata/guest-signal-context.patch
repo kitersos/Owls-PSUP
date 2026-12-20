@@ -8103,3 +8103,89 @@ index ca63d2f..c3411fc 100644
  }
  
  int PS4_SYSV_ABI sceRtcEnd() {
+diff --git a/src/video_core/amdgpu/liverpool.cpp b/src/video_core/amdgpu/liverpool.cpp
+index 6aeedcf..21a2eb0 100644
+--- a/src/video_core/amdgpu/liverpool.cpp
++++ b/src/video_core/amdgpu/liverpool.cpp
+@@ -99,8 +99,15 @@ Liverpool::~Liverpool() {
+ }
+ 
+ void Liverpool::ProcessCommands() {
+-    // Process incoming commands with high priority
+-    while (num_commands) {
++    // A deferred flip can enqueue itself while PM4 is executing. Drain only the
++    // entry batch here so a busy fence cannot monopolize this coroutine.
++    // Outside PM4 keep priority dispatch for synchronous host commands.
++    const bool nested = InGfxTask();
++    u32 remaining = num_commands.load();
++    while (num_commands && (!nested || remaining != 0)) {
++        if (nested) {
++            --remaining;
++        }
+         Common::UniqueFunction<void> callback{};
+         {
+             std::scoped_lock lk{submit_mutex};
+diff --git a/src/video_core/renderer_vulkan/vk_presenter.cpp b/src/video_core/renderer_vulkan/vk_presenter.cpp
+index afcd3d8..a2a0bc0 100644
+--- a/src/video_core/renderer_vulkan/vk_presenter.cpp
++++ b/src/video_core/renderer_vulkan/vk_presenter.cpp
+@@ -1,6 +1,7 @@
+ // SPDX-FileCopyrightText: Copyright 2024-2026 shadPS4 Emulator Project
+ // SPDX-License-Identifier: GPL-2.0-or-later
+ 
++#include <chrono>
+ #include "common/debug.h"
+ #include "common/elf_info.h"
+ #include "common/io_file.h"
+@@ -1187,6 +1188,7 @@ void Presenter::Present(Frame* frame, bool is_reusing_frame) {
+ Frame* Presenter::GetRenderFrame() {
+     // Wait for free presentation frames
+     Frame* frame;
++    std::size_t free_remaining{};
+     const bool nonblock =
+         liverpool && liverpool->IsGpuThread() && liverpool->InGfxTask();
+     {
+@@ -1203,6 +1205,7 @@ Frame* Presenter::GetRenderFrame() {
+         // Take the frame from the queue
+         frame = free_queue.front();
+         free_queue.pop();
++        free_remaining = free_queue.size();
+     }
+ 
+     const vk::Device device = instance.GetDevice();
+@@ -1210,11 +1213,14 @@ Frame* Presenter::GetRenderFrame() {
+ 
+     static std::atomic_uint32_t get_frame_traces{};
+     const u32 get_id = get_frame_traces.fetch_add(1, std::memory_order_relaxed);
+-    if (get_id < 64 || (get_id % 16u) == 0u || (get_id >= 28 && get_id <= 40)) {
++    static thread_local std::chrono::steady_clock::time_point next_trace{};
++    const auto now = std::chrono::steady_clock::now();
++    if (get_id < 8 || now >= next_trace) {
++        next_trace = now + std::chrono::seconds(2);
+         LOG_INFO(Render_Vulkan,
+                  "GET_RENDER_FRAME_WAIT frameGetId={} slot={} poolSize={} freeRemaining={} "
+                  "readyTick={} (before waitForFences)",
+-                 get_id, frame ? int(frame->id) : -1, present_frames.size(), free_queue.size(),
++                 get_id, frame ? int(frame->id) : -1, present_frames.size(), free_remaining,
+                  frame ? frame->ready_tick : 0);
+     }
+ 
+@@ -1229,10 +1235,14 @@ Frame* Presenter::GetRenderFrame() {
+     while (wait() != vk::Result::eSuccess) {
+         if (result == vk::Result::eTimeout) {
+             if (nonblock) {
+-                static std::atomic<u32> defer_count{};
+-                if (defer_count.fetch_add(1, std::memory_order_relaxed) % 100 == 0) {
+-                    LOG_WARNING(Render_Vulkan,
+-                                "GetRenderFrame: present fence busy on GpuComm; deferring flip");
++                static thread_local u64 deferred{};
++                static thread_local std::chrono::steady_clock::time_point next_warning{};
++                ++deferred;
++                if (now >= next_warning) {
++                    LOG_WARNING(Render_Vulkan, "PSUP_FENCE_DEFER count={} slot={}",
++                                deferred, int(frame->id));
++                    next_warning = now + std::chrono::seconds(2);
++                    deferred = 0;
+                 }
+                 std::scoped_lock relock{free_mutex};
+                 free_queue.push(frame);
