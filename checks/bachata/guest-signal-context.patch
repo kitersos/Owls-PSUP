@@ -8189,3 +8189,45 @@ index afcd3d8..a2a0bc0 100644
                  }
                  std::scoped_lock relock{free_mutex};
                  free_queue.push(frame);
+diff --git a/src/core/guest_cpu/hle_call_adapter.h b/src/core/guest_cpu/hle_call_adapter.h
+--- a/src/core/guest_cpu/hle_call_adapter.h
++++ b/src/core/guest_cpu/hle_call_adapter.h
+@@ -9,6 +9,9 @@
+ #include <cstddef>
+ #include <cstdint>
+ #include <cstring>
++#include <cstdlib>
++#include <cstdio>
++#include <atomic>
+ #include <limits>
+ #include <memory>
+ #include <mutex>
+@@ -297,7 +300,27 @@
+ 
+ class UnsupportedHleCallAdapter final : public HleCallAdapter {
+ public:
+-    HleCallResult Invoke(HleCallFrame&) const override {
++    // Local A/B probe only. Never suppress other failures or replace real implementations.
++    static constexpr bool Probe(std::string_view name, HleCallFrame& frame, bool enabled) {
++        if (!enabled || name != "crb5j7mkk1c#libkernel#1#libkernel#Function") {
++            return false;
++        }
++        frame.gpr[0] = 0;
++        return true;
++    }
++
++    HleCallResult Invoke(HleCallFrame& frame) const override {
++        static const bool enabled = [] {
++            const auto* value = std::getenv("PSUP_TEST_SIGNAL_RETURN");
++            return value && std::string_view(value) == "1";
++        }();
++        if (Probe(Name(), frame, enabled)) {
++            static std::atomic_uint32_t hits{};
++            if (hits.fetch_add(1, std::memory_order_relaxed) < 16) {
++                std::fprintf(stderr, "PSUP_SIGNAL_RETURN_PROBE hit\n");
++            }
++            return true;
++        }
+         return HleCallFailure{ENOSYS, Name()};
+     }
+ };
