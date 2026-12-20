@@ -8264,22 +8264,127 @@ index 95c4e93..0b428e4 100644
  
  s64 PS4_SYSV_ABI readv(s32 fd, const OrbisKernelIovec* iov, s32 iovcnt) {
 diff --git a/src/core/module.cpp b/src/core/module.cpp
-index fb4e596..4ffd348 100644
+index fb4e596..f2013cd 100644
 --- a/src/core/module.cpp
 +++ b/src/core/module.cpp
-@@ -1,6 +1,8 @@
+@@ -1,6 +1,11 @@
  // SPDX-FileCopyrightText: Copyright 2024 shadPS4 Emulator Project
  // SPDX-License-Identifier: GPL-2.0-or-later
  
++#include <algorithm>
++#include <array>
++#include <cstring>
 +#include <cstdio>
 +#include <cstdlib>
  #include "common/alignment.h"
  #include "common/arch.h"
  #include "common/assert.h"
-@@ -104,7 +106,12 @@ s32 Module::Start(u64 args, const void* argp, void* param) {
+@@ -97,6 +102,96 @@ Module::Module(Core::MemoryManager* memory_, const std::filesystem::path& file_,
+ 
+ Module::~Module() = default;
+ 
++#ifdef SHADPS4_ENABLE_FEX_GUEST_CPU
++// The guest PRX may retain direct jumps to a previous image's semaphore thunks.
++// Reconstruct only declared, bound libkernel imports before the first guest call.
++static unsigned BindGuestSemaphores(Module& mod, const elf_program_header& text) {
++    const auto& d = mod.dynamic_info;
++    const u64 count = d.jmp_relocation_table_size / sizeof(elf_relocation);
++    if (text.p_type != PT_LOAD || !(text.p_flags & PF_EXEC) || text.p_vaddr != 0 ||
++        text.p_filesz > mod.aligned_base_size || text.p_filesz > 0x7fffffff ||
++        count < 16 || count > text.p_filesz / 16 || !d.jmp_relocation_table ||
++        !d.symbol_table || !d.str_table || !d.pltgot_virtual_addr ||
++        d.pltgot_virtual_addr >= mod.aligned_base_size ||
++        mod.aligned_base_size - d.pltgot_virtual_addr < 24 + count * 8) return 0;
++    const auto valid = [&](const void* ptr, u64 len) {
++        const auto begin = reinterpret_cast<uintptr_t>(mod.m_dynamic_data.data());
++        const auto where = reinterpret_cast<uintptr_t>(ptr);
++        return where >= begin && where - begin <= mod.m_dynamic_data.size() &&
++               len <= mod.m_dynamic_data.size() - (where - begin);
++    };
++    if (!valid(d.symbol_table,d.symbol_table_total_size) ||
++        !valid(d.str_table,d.str_table_size) ||
++        !valid(d.jmp_relocation_table,d.jmp_relocation_table_size)) return 0;
++    const auto first = d.pltgot_virtual_addr + 24;
++    auto* code = reinterpret_cast<u8*>(mod.GetBaseAddress());
++    const auto indirect = [&](u64 pc, u64 slot) {
++        if (code[pc] != 0xff || code[pc+1] != 0x25) return false;
++        s32 displacement;
++        std::memcpy(&displacement, code + pc + 2, 4);
++        return static_cast<s64>(pc + 6) + displacement == static_cast<s64>(slot);
++    };
++    u64 start = 0;
++    bool found = false;
++    const u64 last = std::min<u64>(65536, text.p_filesz - 16 * count);
++    for (u64 i = 0; i <= last; ++i) {
++        if (indirect(i, first) && indirect(i+16, first+8) && indirect(i+32, first+16)) {
++            start = i;
++            found = true;
++            break;
++        }
++    }
++    if (!found) return 0;
++    constexpr std::array<std::string_view,6> ids{
++        "GEnUkDZoUwY#", "Vwc+L05e6oE#", "aishVAiFaYM#",
++        "C36iRE0F5sE#", "H2a+IN9TP0E#", "fjN6NQHhK8k#"};
++    struct Entry { u64 pc; s32 delta; };
++    std::array<Entry,6> planned{};
++    unsigned seen = 0;
++    for (u64 i = 0; i < count; ++i) {
++        const auto& r = d.jmp_relocation_table[i];
++        if (r.GetType() != R_X86_64_JUMP_SLOT || r.rel_offset != first + 8*i) return 0;
++        const auto pc = start + 16*i;
++        if (indirect(pc, r.rel_offset)) continue;
++        if (code[pc] != 0xe9 || code[pc+5] != 0x90 ||
++            !std::all_of(code+pc+6,code+pc+16,[](u8 c){return c==0xcc;})) return 0;
++        s32 old_delta;
++        std::memcpy(&old_delta, code+pc+1, 4);
++        if (static_cast<s64>(pc+5) + old_delta >= 0) return 0;
++        if (r.GetSymbol() >= d.symbol_table_total_size / sizeof(elf_symbol)) return 0;
++        const auto& sym = d.symbol_table[r.GetSymbol()];
++        if (sym.GetType() != STT_FUN || sym.st_name >= d.str_table_size) return 0;
++        const auto* str = d.str_table + sym.st_name;
++        const auto* end = static_cast<const char*>(std::memchr(str, 0, d.str_table_size - sym.st_name));
++        if (!end) return 0;
++        const std::string_view key(str, end-str);
++        const auto sep = key.find('#',12);
++        if (sep == std::string_view::npos) return 0;
++        const auto* lib = mod.FindLibrary(key.substr(12,sep-12));
++        if (!lib || lib->name != "libkernel") return 0;
++        const auto id = std::find(ids.begin(),ids.end(),key.substr(0,12));
++        if (id == ids.end()) return 0;
++        const unsigned index = static_cast<unsigned>(id-ids.begin());
++        const auto bit = d.relocation_table_size / sizeof(elf_relocation) + i;
++        if (bit / 8 >= mod.rela_bits.size() || (seen & (1u<<index)) || !mod.TestRelaBit(static_cast<u32>(bit))) return 0;
++        u64 target{};
++        std::memcpy(&target,code+r.rel_offset,8);
++        if (!target) return 0;
++        const s64 delta = static_cast<s64>(r.rel_offset)-static_cast<s64>(pc+6);
++        if (delta < INT32_MIN || delta > INT32_MAX) return 0;
++        planned[index]={pc,static_cast<s32>(delta)};
++        seen |= 1u<<index;
++    }
++    if (seen != 63) return 0;
++    for (const auto& entry : planned) {
++        code[entry.pc]=0xff;
++        code[entry.pc+1]=0x25;
++        std::memcpy(code+entry.pc+2,&entry.delta,4);
++    }
++    return 6;
++}
++#endif
++
+ s32 Module::Start(u64 args, const void* argp, void* param) {
+     LOG_INFO(Core_Linker, "Module started : {}", name);
+     const VAddr addr = dynamic_info.init_virtual_addr + GetBaseAddress();
+@@ -104,7 +199,17 @@ s32 Module::Start(u64 args, const void* argp, void* param) {
      const std::array<u64, 3> arguments{args, reinterpret_cast<u64>(argp),
                                         reinterpret_cast<u64>(param)};
      auto* linker = Common::Singleton<Linker>::Instance();
++    const auto headers = elf.GetProgramHeader();
++    if (!headers.empty() && IsSharedLib() && !std::getenv("PSUP_DISABLE_SEM_BIND")) {
++        const auto bound = BindGuestSemaphores(*this,headers.front());
++        if (bound) std::fprintf(stderr,"PSUP_SEM20 rebound=%u\n",bound);
++    }
 +    const bool audit = std::getenv("PSUP_UNITY_AUDIT") != nullptr;
 +    if (audit) std::fprintf(stderr, "PSUP_START19 entry=%#llx args=%llu\n",
 +        static_cast<unsigned long long>(addr), static_cast<unsigned long long>(args));
