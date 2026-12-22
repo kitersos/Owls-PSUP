@@ -2,17 +2,25 @@
 
 Android ARM64 기기에서 PS1·PS2·PS3·PSP·PS Vita 게임을 실행하고 PS3·PS4·PS5에 리모트 플레이로 연결하는 비공식 앱입니다. 이 저장소는 APK와 변경 내역을 배포합니다.
 
-**[최신 APK 받기](https://github.com/kitersos/Owls-PSUP/releases/latest)** · [0.14 변경 내역](https://github.com/kitersos/Owls-PSUP/releases/tag/v0.14) · [문제 신고](https://github.com/kitersos/Owls-PSUP/issues)
+**[최신 APK 받기](https://github.com/kitersos/Owls-PSUP/releases/latest)** · [0.16 변경 내역](https://github.com/kitersos/Owls-PSUP/releases/tag/v0.16) · [문제 신고](https://github.com/kitersos/Owls-PSUP/issues)
 
 ## 설치 및 시작
 
-1. 릴리스의 **Owls-PSUP-0.14.apk**를 받습니다. GitHub가 자동 생성하는 Source code ZIP에는 앱이 없습니다.
+1. 릴리스의 **Owls-PSUP-0.16.apk**를 받습니다. GitHub가 자동 생성하는 Source code ZIP에는 앱이 없습니다.
 2. 기존 앱을 삭제하지 말고 업데이트로 설치하세요. 같은 패키지와 서명을 유지합니다.
 3. 좌우로 기종을 선택하고 Y로 게임 폴더 또는 설치·관리를 엽니다. 목록에서 게임을 골라 A로 실행합니다.
 4. START로 기종별 설정을 열고, 게임 중 뒤로가기로 실행 메뉴를 엽니다.
 5. 앱을 열 때 새 정식 버전이 있으면 팝업을 표시합니다. 설정 → 업데이트 확인에서 수동 확인도 가능합니다.
 
 PS2 BIOS·PS3 펌웨어·비타 펌웨어/폰트/기본 앱·기종별 인트로를 포함합니다. 최초 실행 때 필요한 시스템을 준비합니다. 게임, 사용자 세이브, 계정, 등록 키는 포함하지 않습니다.
+
+## 0.16 Beta · PS4 Alpha
+
+**한국어** — PS3 ARMSX3 1.9.7 / PS2 ARMSX2 3.0.4. 기종별 앱 내부 2배 보간은 기본 꺼짐인 시험 기능입니다. 리모트는 물리패드 사용 시 중앙 탭으로 PS 버튼을 표시하며, 비타는 뒤로가기 메뉴에서 PS 버튼만 켜고 끕니다. 앱 안에서 업데이트를 다운로드·검증하고 Android 설치 화면으로 진행합니다. [검증 범위와 미해결 항목](https://github.com/kitersos/Owls-PSUP/releases/tag/v0.16)을 함께 확인하세요.
+
+**English** — Updated PS3/PS2 cores, optional internal 2× interpolation (experimental, off by default), controller-aware Remote Play PS controls and a Vita Back-menu PS-only toggle. Updates download and verify in-app before the Android installer. See [validation and pending items](https://github.com/kitersos/Owls-PSUP/releases/tag/v0.16).
+
+**简体中文** — 更新 PS3/PS2 核心；添加默认关闭的应用内 2 倍实验补帧、识别实体手柄的远程 PS 按键，以及 Vita 返回菜单中的 PS 键独立开关。更新在应用内下载、验证后打开 Android 安装界面。请阅读[验证范围与待解决事项](https://github.com/kitersos/Owls-PSUP/releases/tag/v0.16)。
 
 ## 0.14 게임 목록·조작·화면 설정
 
