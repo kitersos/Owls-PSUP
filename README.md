@@ -1,12 +1,20 @@
 # Owl’s PSUP
 
-Android ARM64 기기에서 PS1·PS2·PS3·PSP·PS Vita 게임을 실행하고 PS3·PS4·PS5에 리모트 플레이로 연결하는 비공식 앱입니다. 이 저장소는 APK와 변경 내역을 배포합니다.
+Android ARM64 기기에서 PS1·PS2·PS3·PSP·PS Vita·PS4(알파) 게임을 실행하고 PS3·PS4·PS5에 리모트 플레이로 연결하는 비공식 앱입니다. 이 저장소는 APK와 변경 내역을 배포합니다.
 
-**[최신 APK 받기](https://github.com/kitersos/Owls-PSUP/releases/latest)** · [0.16 변경 내역](https://github.com/kitersos/Owls-PSUP/releases/tag/v0.16) · [문제 신고](https://github.com/kitersos/Owls-PSUP/issues)
+**[최신 APK 받기](https://github.com/kitersos/Owls-PSUP/releases/latest)** · [0.17 변경 내역](https://github.com/kitersos/Owls-PSUP/releases/tag/v0.17) · [문제 신고](https://github.com/kitersos/Owls-PSUP/issues)
+
+## 0.17 Beta · PS4 Emulation Alpha
+
+**한국어** 기종별 옵션과 물리 패드 버튼 매핑을 추가했습니다. 실기 검증 전 피드백을 받습니다.
+
+**English** Platform-specific settings and physical controller remapping. Hardware feedback welcome. This build has not been tested on devices.
+
+**简体中文** 新增分平台设置与实体手柄按键映射。此版本尚未经过真机测试，欢迎反馈。
 
 ## 설치 및 시작
 
-1. 릴리스의 **Owls-PSUP-0.16.apk**를 받습니다. GitHub가 자동 생성하는 Source code ZIP에는 앱이 없습니다.
+1. 릴리스의 **Owls-PSUP-0.17.apk**를 받습니다. GitHub가 자동 생성하는 Source code ZIP에는 앱이 없습니다.
 2. 기존 앱을 삭제하지 말고 업데이트로 설치하세요. 같은 패키지와 서명을 유지합니다.
 3. 좌우로 기종을 선택하고 Y로 게임 폴더 또는 설치·관리를 엽니다. 목록에서 게임을 골라 A로 실행합니다.
 4. START로 기종별 설정을 열고, 게임 중 뒤로가기로 실행 메뉴를 엽니다.
