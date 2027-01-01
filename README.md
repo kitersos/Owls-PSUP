@@ -2,7 +2,15 @@
 
 Android ARM64 기기에서 PS1·PS2·PS3·PSP·PS Vita·PS4(알파) 게임을 실행하고 PS3·PS4·PS5에 리모트 플레이로 연결하는 비공식 앱입니다. 이 저장소는 APK와 변경 내역을 배포합니다.
 
-**[최신 APK 받기](https://github.com/kitersos/Owls-PSUP/releases/latest)** · [0.17 변경 내역](https://github.com/kitersos/Owls-PSUP/releases/tag/v0.17) · [문제 신고](https://github.com/kitersos/Owls-PSUP/issues)
+**[최신 APK 받기](https://github.com/kitersos/Owls-PSUP/releases/latest)** · [0.17.1 변경 내역](https://github.com/kitersos/Owls-PSUP/releases/tag/v0.17.1) · [문제 신고](https://github.com/kitersos/Owls-PSUP/issues)
+
+## 0.17.1 Beta · PS4 Emulation Alpha
+
+**한국어** — PS4·PS5 리모트에서 물리패드 연결 시 중앙 탭으로 PS·터치 버튼만 표시하고, 패드가 없으면 전체 가상패드를 표시합니다. 누르는 동안 유지하며 손을 뗀 뒤4초 동안 입력이 없으면 숨깁니다. APK 빌드·서명과 입력 로직을 확인했으며 실제 리모트 연결 검증은 아직입니다. [변경 내역](https://github.com/kitersos/Owls-PSUP/releases/tag/v0.17.1).
+
+**English** — PS4/PS5 Remote Play shows only PS and touch buttons after a center tap when a gamepad is connected, and the full virtual pad otherwise. Held controls stay visible and hide after four idle seconds following release. Build/signature and input logic checked; live remote-session validation pending. [Release notes](https://github.com/kitersos/Owls-PSUP/releases/tag/v0.17.1).
+
+**简体中文** — PS4/PS5远程游玩连接实体手柄时，轻点中央仅显示PS与触摸键；未连接时显示完整虚拟手柄。按住时保持显示，松开后空闲四秒隐藏。已检查构建、签名及输入逻辑，实际远程会话尚待验证。[更新说明](https://github.com/kitersos/Owls-PSUP/releases/tag/v0.17.1)。
 
 ## 0.17 Beta · PS4 Emulation Alpha
 
@@ -14,7 +22,7 @@ Android ARM64 기기에서 PS1·PS2·PS3·PSP·PS Vita·PS4(알파) 게임을 �
 
 ## 설치 및 시작
 
-1. 릴리스의 **Owls-PSUP-0.17.apk**를 받습니다. GitHub가 자동 생성하는 Source code ZIP에는 앱이 없습니다.
+1. 릴리스의 **Owls-PSUP-0.17.1.apk**를 받습니다. GitHub가 자동 생성하는 Source code ZIP에는 앱이 없습니다.
 2. 기존 앱을 삭제하지 말고 업데이트로 설치하세요. 같은 패키지와 서명을 유지합니다.
 3. 좌우로 기종을 선택하고 Y로 게임 폴더 또는 설치·관리를 엽니다. 목록에서 게임을 골라 A로 실행합니다.
 4. START로 기종별 설정을 열고, 게임 중 뒤로가기로 실행 메뉴를 엽니다.
